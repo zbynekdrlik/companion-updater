@@ -90,9 +90,10 @@ Behaviour the tests pin down:
 
 ## companion-pp specifics
 
-- **snv also switches Resolume PP (#66, 2026-11-30).** The snv connection `resolume-pp` (resolume-simple `dev`, host `resolume-pp.lan`, REST 8090, OSC 7000) is the last action of 19 snv page 11 scene keys. Each key uses `connect_column_by_number` group 2 with the SAME column numbers as pp's own page 11 keys. Uctievacia piesen and party have none. Owner choice: always, also while the scene link (#64) is on; the column is then connected twice, from snv and from pp. When a pp column number changes, change it on both rigs.
-  - snv reaches it over Tailscale: `resolume-pp.lan` resolves to the 10.76.8.0/23 NETMAP alias that companion-pp advertises (it maps 10.76.x to 10.77.x on its own LAN). That needs `tailscale set --accept-routes=true` on snv (set 2026-11-30); without it the traffic goes to the snv LAN gateway and gets no answer. Check with `ip route get 10.76.8.201` (must be `dev tailscale0`).
-  - "Resolume not reachable … EHOSTUNREACH" on snv's `resolume-pp` while pp's own `resolume-bridge` logs the same message means Resolume PP is off, not that the link is broken. Check `curl http://10.76.8.205:8000/` from snv first (Companion pp over the same path).
+- **snv also switches Resolume PP (#66, 2026-11-30).** The snv connection `resolume-pp` (resolume-simple `dev`, host `resolume-pp.local`, REST 8090, OSC 7000) is the last action of 19 snv page 11 scene keys. Each key uses `connect_column_by_number` group 2 with the SAME column numbers as pp's own page 11 keys. Uctievacia piesen and party have none. Owner choice: always, also while the scene link (#64) is on.
+  - The Resolume PP PC (composition "Bridge PP", Arena 7.22) sits on the SNV LAN, at 10.77.8.201 on 2026-11-30. Its mDNS name `resolume-pp.local` resolves there. `resolume-pp.lan` from the snv router DNS is the 10.76.x Tailscale alias of the PP LAN, and it does NOT reach this PC. The 10.76.x Tailscale route was tried and removed again (`accept-routes` is off on snv).
+  - Find a moved Resolume: `curl -m 1.5 http://<ip>:8090/api/v1/product` over the LAN, then `/api/v1/composition` (composition name, group 2 column names) to tell which one it is.
+  - Column check 2026-11-30: 17 of the numbers match the column names. Modlitby-streda goes to column 20, named "Izrael", and rozcvicka goes to column 21, which is empty. pp's own keys use the same numbers.
 
 
 - Companion 5.0.6 since 2026-10-01. The active DB is `v5.0`; an old `v4.3/db.sqlite` is still on disk, so do not read it by mistake.
