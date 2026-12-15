@@ -18,7 +18,8 @@ const crypto = require('node:crypto')
  *                        keys outside the shape are refused with 400 (deny_unknown_fields)
  *
  * state: { config, sourceNames, defaultSource, offline: [], requests: [], puts: [],
- *          hang?: bool, sourcesStatus?: number, beforePut?: (state) => void }
+ *          hang?: bool, sourcesStatus?: number, beforePut?: (state) => void,
+ *          statusDelayMs?: number }  a delayed status answer is built when the request ARRIVED
  */
 
 const SCREEN_KEYS = new Set(['enabled', 'video', 'audio', 'output'])
@@ -82,7 +83,10 @@ function startFakeVdisplay(state) {
 		req.on('end', () => {
 			state.requests.push(`${req.method} ${req.url}`)
 			if (state.hang) return // never answer: a wedged service
-			if (req.method === 'GET' && req.url === '/api/status') return json(res, 200, statusOf(state))
+			if (req.method === 'GET' && req.url === '/api/status') {
+				const snapshot = statusOf(state) // the service answers what it knew when asked
+				return setTimeout(() => json(res, 200, snapshot), state.statusDelayMs || 0)
+			}
 			if (req.method === 'GET' && req.url === '/api/sources') {
 				if (state.sourcesStatus === 503) return json(res, 503, { error: 'an earlier listing is still running after 20s' }, { 'Retry-After': '20' })
 				return json(res, 200, {

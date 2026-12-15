@@ -208,8 +208,64 @@ describe('VdisplaySimpleInstance against a fake vdisplay', () => {
 			state.puts.map((p) => p.config.screens['HDMI-A-1'].video.ndi_source),
 			['RESOLUME-SNV (cg-obs)', 'STRIH-SNV (2ME PGM)'],
 		)
-		assert.equal(lines(instance, /Set source RESOLUME-SNV \(SP-program\): replaced by a newer press/).length, 1)
+		assert.equal(lines(instance, /^Set source RESOLUME-SNV \(SP-program\) on every screen: replaced by a newer press/).length, 1)
 		assert.equal(instance.variables.activeSourceName, 'STRIH-SNV (2ME PGM)')
+	})
+
+	test('last press wins per target: presses for different screens never replace each other', async () => {
+		state.config.screens['HDMI-A-2'] = JSON.parse(JSON.stringify(state.config.screens['HDMI-A-1']))
+		const a = press(instance, 'RESOLUME-SNV (cg-obs)', 'HDMI-A-1')
+		const b = press(instance, 'RESOLUME-SNV (SP-program)', 'HDMI-A-2')
+		const c = press(instance, 'RESOLUME-SNV (cg-obs)', 'hdmi-a-2')
+		await Promise.all([a, b, c])
+		assert.equal(state.config.screens['HDMI-A-1'].video.ndi_source, 'RESOLUME-SNV (cg-obs)')
+		assert.equal(state.config.screens['HDMI-A-2'].video.ndi_source, 'RESOLUME-SNV (cg-obs)')
+		assert.equal(state.puts.length, 2)
+		assert.equal(lines(instance, /^Set source RESOLUME-SNV \(SP-program\) on hdmi-a-2: replaced by a newer press/).length, 1)
+	})
+
+	test('a press made before the connection moved to another host is not sent to the new host', async () => {
+		const other = { config: oneScreenConfig('STRIH-SNV (2ME PGM)'), sourceNames: [], defaultSource: null, offline: [] }
+		const otherServer = await startFakeVdisplay(other)
+		try {
+			// setSource directly: the action callback first awaits its variable parsing
+			const a = instance.setSource('RESOLUME-SNV (cg-obs)', '') // starts writing to the first host
+			const b = instance.setSource('RESOLUME-SNV (SP-program)', 'HDMI-A-1') // waits behind it
+			await instance.configUpdated({ host: '127.0.0.1', port: otherServer.address().port, screen: '' })
+			await Promise.all([a, b])
+			assert.equal(other.puts.length, 0, 'nothing reaches the new host')
+			assert.equal(lines(instance, /^Set source RESOLUME-SNV \(SP-program\) on HDMI-A-1: not sent, the connection changed to http:\/\/127\.0\.0\.1:\d+ after the press/).length, 1)
+		} finally {
+			await stopFakeVdisplay(otherServer)
+		}
+	})
+
+	test('after a write the variables come from a poll that started after it, not one already on its way', async () => {
+		state.statusDelayMs = 150
+		const inFlight = instance.poll() // asked before the write: answers the old source
+		await press(instance, 'RESOLUME-SNV (cg-obs)')
+		await inFlight
+		assert.equal(instance.variables.activeSourceName, 'RESOLUME-SNV (cg-obs)')
+	})
+
+	test('a failed write re-reads the status (a timed-out PUT may still have been applied)', async () => {
+		const polls = () => state.requests.filter((r) => r === 'GET /api/status').length
+		const before = polls()
+		await press(instance, 'RESOLUME-SNV (cg-obs)', 'DP-1')
+		assert.equal(polls(), before + 1)
+		assert.equal(lines(instance, /failed: no screen "DP-1".*; re-reading the status$/).length, 1)
+	})
+
+	test('destroy: a press still waiting is resolved and never sent', async () => {
+		const a = instance.setSource('RESOLUME-SNV (cg-obs)', '')
+		const b = instance.setSource('RESOLUME-SNV (SP-program)', 'HDMI-A-1')
+		await instance.destroy()
+		await Promise.all([a, b])
+		assert.deepEqual(
+			state.puts.map((p) => p.config.screens['HDMI-A-1'].video.ndi_source),
+			['RESOLUME-SNV (cg-obs)'],
+		)
+		assert.equal(lines(instance, /^Set source RESOLUME-SNV \(SP-program\) on HDMI-A-1: not sent, the connection is closing$/).length, 1)
 	})
 
 	test('an unknown screen is refused and nothing is sent', async () => {

@@ -30,7 +30,8 @@ class VdisplaySimpleInstance extends InstanceBase {
 		this.sources = []
 		this.sourcesKey = ''
 		/** Last press wins: only the newest waiting press runs after the one being written. */
-		this.pending = null
+		/** Waiting presses by target (screen key in lower case, '*' = every screen). */
+		this.pending = new Map()
 		this.writing = null
 	}
 
@@ -50,6 +51,11 @@ class VdisplaySimpleInstance extends InstanceBase {
 	async destroy() {
 		this.stop()
 		this.client = null
+		for (const job of this.pending.values()) {
+			this.log('info', `Set source ${v.sourceText(job.source)} on ${job.screen || 'every screen'}: not sent, the connection is closing`)
+			job.resolve()
+		}
+		this.pending.clear()
 	}
 
 	getConfigFields() {
@@ -233,27 +239,32 @@ class VdisplaySimpleInstance extends InstanceBase {
 	}
 
 	/**
-	 * Queue a source change. The last press wins: a press waiting behind a write
-	 * is replaced by a newer one. Resolves when this press is written, skipped
-	 * or replaced.
+	 * Queue a source change. The last press wins PER TARGET (a screen key, or
+	 * every screen): a press waiting behind a write is replaced by a newer one
+	 * for the same target; presses for other targets keep their turn. A press
+	 * belongs to the client (host) of the moment it was made. Resolves when
+	 * this press is written, skipped or replaced.
 	 */
 	setSource(sourceText, screenText) {
-		const job = { source: v.sourceValue(sourceText), screen: String(screenText ?? '').trim() || String(this.config.screen || '').trim() }
-		if (this.pending) {
-			this.log('info', `Set source ${v.sourceText(this.pending.source)}: replaced by a newer press (${v.sourceText(job.source)}) before it was sent`)
-			this.pending.resolve()
+		const screen = String(screenText ?? '').trim() || String(this.config.screen || '').trim()
+		const job = { source: v.sourceValue(sourceText), screen, client: this.client, target: screen.toLowerCase() || '*' }
+		const waiting = this.pending.get(job.target)
+		if (waiting) {
+			this.log('info', `Set source ${v.sourceText(waiting.source)} on ${screen || 'every screen'}: replaced by a newer press (${v.sourceText(job.source)}) before it was sent`)
+			this.pending.delete(job.target)
+			waiting.resolve()
 		}
 		const done = new Promise((resolve) => (job.resolve = resolve))
-		this.pending = job
+		this.pending.set(job.target, job) // re-inserted at the end: presses keep their order
 		if (!this.writing) this.writing = this.drain()
 		return done
 	}
 
 	async drain() {
 		try {
-			while (this.pending) {
-				const job = this.pending
-				this.pending = null
+			while (this.pending.size > 0) {
+				const [target, job] = this.pending.entries().next().value
+				this.pending.delete(target)
 				await this.writeSource(job)
 				job.resolve()
 			}
@@ -262,12 +273,21 @@ class VdisplaySimpleInstance extends InstanceBase {
 		}
 	}
 
+	/** A poll that starts after now: one already running may have left before a write. */
+	async freshPoll() {
+		if (this.pollRun) await this.pollRun.promise
+		return this.poll()
+	}
+
 	/** GET the config, change only video.ndi_source, PUT it with If-Match; on 412 read again. Never throws. */
-	async writeSource({ source, screen }) {
-		const client = this.client
+	async writeSource({ source, screen, client }) {
 		const what = `Set source ${v.sourceText(source)} on ${screen || 'every screen'}`
 		if (!client) {
 			this.log('error', `${what}: vdisplay host is not configured`)
+			return
+		}
+		if (client !== this.client) {
+			this.log('warn', `${what}: not sent, the connection changed to ${this.client ? this.client.baseUrl : 'no host'} after the press (was ${client.baseUrl})`)
 			return
 		}
 		const started = performance.now()
@@ -283,14 +303,16 @@ class VdisplaySimpleInstance extends InstanceBase {
 				const before = keys.map((k) => `${k}=${v.sourceText(config.screens[k].video ? config.screens[k].video.ndi_source : null)}`).join(', ')
 				await client.putConfig(next, etag)
 				this.log('info', `${what}: ${before} -> ${v.sourceText(source)} (${Math.round(performance.now() - started)} ms)`)
-				await this.poll()
+				await this.freshPoll()
 				return
 			} catch (err) {
 				if (err instanceof StaleConfigError && attempt <= STALE_RETRIES) {
 					this.log('warn', `${what}: the config changed elsewhere meanwhile (${err.message}); reading it again (try ${attempt + 1})`)
 					continue
 				}
-				this.log('error', `${what} failed: ${err.message}`)
+				// A PUT that timed out may still have been applied: show what the box says now.
+				this.log('error', `${what} failed: ${err.message}; re-reading the status`)
+				await this.freshPoll()
 				return
 			}
 		}
