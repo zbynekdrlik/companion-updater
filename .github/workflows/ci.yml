@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [resolume-simple, bkshading-simple]
+        module: [resolume-simple, bkshading-simple, vdisplay-simple]
     defaults:
       run:
         working-directory: module/${{ matrix.module }}
