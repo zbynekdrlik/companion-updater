@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple)
 
 ## resolume-simple — Resolume
 
@@ -133,3 +133,14 @@ Behaviour the tests pin down:
 - **Page 34 "grading spolu" (#77, #79, both rigs, 2026-12-05) holds NO logic: every key is a `button-reference`** (`controls.createReferenceControl {fromLocation, toLocation}`, Companion 5.1). A reference key draws its target key (feedbacks/tally included) and forwards presses to it, so all logic stays on page 29 "grading" (camera switching; Reset visibili., Reset filter., False color, MW live ONLY there, owner 2026-12-05) and page 33 (camera control). Layout: cols 0..2 rows 0..2 = 29 CAM keys/PGM; col 3 empty gap; cols 4..7 rows 0..2 = 33 cols 0..3; 3/4 camera name (next), 3/5 KAMERA ◀, 3/7 page name (29/0/4); pp 3/0..3/2 = 29/1/3, 29/1/4, 29/2/4. Change a key on 29/33 and page 34 follows by itself. Read back: `type == "button-reference"`, `options.location.value`.
 - **Tally on the camera control keys (#76).** Every page 33 key has two `internal:check_expression` feedbacks: PVW `toLowerCase(replaceAll($(<obs>:scene_preview), ' ', '')) == $(bkshading:camera)` box0 51200, then PGM (`scene_active`) box0 13107200, so PGM wins. `<obs>` = snv `strih-obs`, pp `2ME_obs` (OBS scenes "Cam N" -> `camN`, the source page 29 already uses).
   - tRPC: `controls.entities.add` (entityLocation `"feedbacks"`) of a check_expression ALREADY creates default style overrides (text0 white, box0 red 16711680). Change box0 with `controls.entities.replaceStyleOverride {controlId, entityLocation, entityId, override:{overrideId, elementId, elementProperty, override:{value,isExpression}}}` using the EXISTING overrideId (read it with the `controls.watchControl` subscription); a new overrideId adds a second box0 override.
+
+
+## vdisplay-simple — NDI source of a vdisplay box (companion-updater#91)
+
+- Talks to **vdisplay** (vstack `display/vdisplay`, port 8790) on a media box; snv `besiedka.lan` (owner 2026-12-15, replaced the NDI Studio Monitor connection `Besiedka-NDI`). vstack is a foreign repo: never change vdisplay from here; file a ticket there.
+- API (v0.1.46): `GET /api/status` polled every 2 s (`health`, `problems`, `screens.<key>.ndi_source_name` = what plays), `GET /api/sources` every 30 s for the picker (`ndi[].name`; 503 while another listing runs: the old list stays), `GET /api/config` + `ETag`, `PUT /api/config` with `If-Match`.
+- A source change is read-modify-write of the WHOLE config: only `screens.<key>.video.ndi_source` changes (`null` = fleet default, shown as `(default)`); every other field goes back exactly as read, because vdisplay refuses unknown keys (`deny_unknown_fields`). 412 = changed elsewhere (dcontroller edits the same file): read again, up to `STALE_RETRIES` (3). Same source already set = nothing sent. Last press wins.
+- The module sends `User-Agent: companion vdisplay-simple/<ver> (<connection label>)`: vdisplay logs it as the author of every config change (`api: config changed by …`).
+- Status: green = vdisplay `health` ok, yellow (`UnknownWarning`) = its problems, red = no answer twice in a row. Right after a switch vdisplay reports "not connected" until the NDI find finishes (up to 10 s), so a short yellow is normal.
+- Test locally against the REAL service: `gh release download v<ver> -R zbynekdrlik/vstack -p vdisplay-x86_64-linux`, run it with `--config <tmp>.json --listen 127.0.0.1:<port> --usage <tmp>`; its API works without a GPU (health is then bad: no HDMI output, no tty0), and on this LAN `/api/sources` lists the real NDI sources.
+- Variable `activeSourceName` keeps the name the old NDI Studio Monitor module used, so `$(<label>:activeSourceName)` key texts only need the new label.
