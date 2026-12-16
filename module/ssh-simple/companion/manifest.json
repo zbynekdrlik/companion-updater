@@ -1,0 +1,35 @@
+{
+	"id": "ssh-simple",
+	"name": "SSH Simple",
+	"shortname": "ssh-simple",
+	"description": "Run a command over SSH with key authentication. The key and the connection settings never reach the log.",
+	"version": "0.1.0",
+	"license": "MIT",
+	"repository": "git+https://github.com/zbynekdrlik/companion-updater.git",
+	"bugs": "https://github.com/zbynekdrlik/companion-updater/issues",
+	"maintainers": [
+		{
+			"name": "zbynekdrlik"
+		}
+	],
+	"legacyIds": [],
+	"runtime": {
+		"type": "node22",
+		"api": "nodejs-ipc",
+		"apiVersion": "1.13.6",
+		"entrypoint": "../index.js",
+		"permissions": {
+			"filesystem": true
+		}
+	},
+	"manufacturer": "NewLevel",
+	"products": [
+		"SSH Key Command"
+	],
+	"keywords": [
+		"SSH",
+		"Shutdown",
+		"Power"
+	],
+	"isPrerelease": false
+}

@@ -1,0 +1,19 @@
+{
+	"name": "ssh-simple",
+	"version": "0.1.0",
+	"description": "Companion SSH command runner with key auth that never writes the key or the connection settings into the log.",
+	"main": "index.js",
+	"type": "commonjs",
+	"license": "MIT",
+	"private": true,
+	"scripts": {
+		"test": "node --test"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"dependencies": {
+		"@companion-module/base": "1.13.6",
+		"ssh2": "1.17.0"
+	}
+}

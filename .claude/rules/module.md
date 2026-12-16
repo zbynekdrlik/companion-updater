@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple)
 
 ## resolume-simple — Resolume
 
@@ -144,3 +144,10 @@ Behaviour the tests pin down:
 - Status: green = vdisplay `health` ok, yellow (`UnknownWarning`) = its problems, red = no answer twice in a row. Right after a switch vdisplay reports "not connected" until the NDI find finishes (up to 10 s), so a short yellow is normal.
 - Test locally against the REAL service: `gh release download v<ver> -R zbynekdrlik/vstack -p vdisplay-x86_64-linux`, run it with `--config <tmp>.json --listen 127.0.0.1:<port> --usage <tmp>`; its API works without a GPU (health is then bad: no HDMI output, no tty0), and on this LAN `/api/sources` lists the real NDI sources.
 - Variable `activeSourceName` keeps the name the old NDI Studio Monitor module used, so `$(<label>:activeSourceName)` key texts only need the new label.
+
+## ssh-simple — SSH key commands (companion-updater#95)
+
+- Replaces `generic-ssh`, which logs its config with the private key on every connection error. Key auth only: `keyPath` is read from disk on each connect; the key is never stored in the connection config.
+- Every log line goes through `lib/redact.js` `scrub()` with the loaded key as a known secret (PEM blocks and each key body line become `<key removed>`). A repeated failure is logged once; retries back off 1 s → 30 s. Tests run against a real ssh2 server (`testing/ssh-server.js`) and assert no key line ever reaches a log or status message.
+- `runtime.permissions.filesystem: true` is required: Companion 5.1 runs node22 modules under `--permission` and lets them read only their own directory, so the key file gave `ERR_ACCESS_DENIED` without it.
+- One action `exec` (`cmd`, variables allowed); exit 0 logs `done`, anything else logs the exit code + the first 300 chars of stderr as an error.
