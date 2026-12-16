@@ -34,3 +34,10 @@ test('manifest is not a prerelease and has the fields Companion requires', () =>
 	}
 	assert.equal(manifest.runtime.api, 'nodejs-ipc')
 })
+
+test('manifest asks Companion for file access: the key file lives outside the module directory', () => {
+	// Companion 5.1 runs node22 modules under the Node permission model and lets them
+	// read only their own directory; without this flag reading the key fails with
+	// ERR_ACCESS_DENIED (seen on companion-snv, 2026-12-16).
+	assert.equal(manifest.runtime.permissions?.filesystem, true)
+})

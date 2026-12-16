@@ -17,7 +17,10 @@
 		"type": "node22",
 		"api": "nodejs-ipc",
 		"apiVersion": "1.13.6",
-		"entrypoint": "../index.js"
+		"entrypoint": "../index.js",
+		"permissions": {
+			"filesystem": true
+		}
 	},
 	"manufacturer": "NewLevel",
 	"products": [
