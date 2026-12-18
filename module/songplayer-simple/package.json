@@ -1,0 +1,18 @@
+{
+	"name": "songplayer-simple",
+	"version": "0.1.1",
+	"description": "Companion control for SongPlayer through its own HTTP API: cut the program to a source in one action, preview/take, playlist transport, program feedback.",
+	"main": "index.js",
+	"type": "commonjs",
+	"license": "MIT",
+	"private": true,
+	"scripts": {
+		"test": "node --test"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"dependencies": {
+		"@companion-module/base": "1.13.6"
+	}
+}
