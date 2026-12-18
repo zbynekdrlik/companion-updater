@@ -49,6 +49,38 @@ jobs:
       - name: Tests
         run: cargo test -p companion-updater
 
+      # E2E (#84): the real dashboard in Chromium against the binary just
+      # built, with a state directory of its own.
+      - name: Build backend for E2E
+        run: cargo build -p companion-updater
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: updater/e2e/package-lock.json
+
+      - name: Install Playwright
+        working-directory: updater/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: E2E (Playwright)
+        working-directory: updater/e2e
+        env:
+          BASE_URL: http://127.0.0.1:18081
+        run: |
+          state="$(mktemp -d)"
+          STATE_DIRECTORY="$state" COMPANION_UPDATER_LISTEN=127.0.0.1:18081 \
+            ../target/debug/companion-updater > "$RUNNER_TEMP/updater.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf "$BASE_URL/healthz" >/dev/null && break
+            sleep 1
+          done
+          curl -sf "$BASE_URL/healthz" || { cat "$RUNNER_TEMP/updater.log"; exit 1; }
+          npx playwright test || { cat "$RUNNER_TEMP/updater.log"; exit 1; }
+
   module:
     name: Companion module (${{ matrix.module }})
     runs-on: ubuntu-latest

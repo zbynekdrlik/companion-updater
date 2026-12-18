@@ -592,7 +592,7 @@ async fn update_companionpi_checkout(tx: &mpsc::Sender<UpdateEvent>) {
 }
 
 /// Directory systemd gives us for persistent state (`StateDirectory=`).
-fn state_dir() -> String {
+pub(crate) fn state_dir() -> String {
     std::env::var("STATE_DIRECTORY").unwrap_or_else(|_| "/var/lib/companion-updater".to_string())
 }
 

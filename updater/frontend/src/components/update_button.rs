@@ -142,7 +142,7 @@ pub fn UpdateButton(
     };
 
     view! {
-        <button class={class} disabled={disabled} on:click=on_click>
+        <button class={class} data-testid="update-button" disabled={disabled} on:click=on_click>
             {label}
         </button>
     }
