@@ -244,3 +244,19 @@ test('no host = bad config, nothing sent', async () => {
 	assert.ok(inst.logs.some(([lvl, m]) => lvl === 'error' && /host is not configured/.test(m)))
 	assert.equal(fake.state.requests.length, 0)
 })
+
+test('an outage whose error text changes (timeout / EHOSTUNREACH) warns once, not on every poll', async () => {
+	await connect()
+	fake.state.hang = true
+	await inst.poll({ force: true })
+	await inst.poll({ force: true })
+	const port = fake.port
+	await stopFakeSongPlayer(fake) // now refused instead of timing out
+	await inst.poll({ force: true })
+	fake = await startFakeSongPlayer()
+	fake.state.hang = true
+	await inst.configUpdated({ host: '127.0.0.1', port, pollMs: 60000 }) // same host, fake gone: refused again
+	await inst.poll({ force: true })
+	const warns = inst.logs.filter(([lvl, m]) => lvl === 'warn' && /^SongPlayer not reachable: /.test(m))
+	assert.equal(warns.length, 2, JSON.stringify(warns)) // the first outage, and once after the reconfigure
+})
