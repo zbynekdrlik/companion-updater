@@ -1,0 +1,34 @@
+{
+	"id": "songplayer-simple",
+	"name": "SongPlayer Simple",
+	"shortname": "songplayer-simple",
+	"description": "SongPlayer (the church's media player and program switcher) through its HTTP API: cut the program to a source in one action, preview/take, playlist transport, program feedback.",
+	"version": "0.1.0",
+	"license": "MIT",
+	"repository": "git+https://github.com/zbynekdrlik/companion-updater.git",
+	"bugs": "https://github.com/zbynekdrlik/companion-updater/issues",
+	"maintainers": [
+		{
+			"name": "zbynekdrlik"
+		}
+	],
+	"legacyIds": [],
+	"runtime": {
+		"type": "node22",
+		"api": "nodejs-ipc",
+		"apiVersion": "1.13.6",
+		"entrypoint": "../index.js"
+	},
+	"manufacturer": "NewLevel",
+	"products": [
+		"SongPlayer"
+	],
+	"keywords": [
+		"SongPlayer",
+		"Program",
+		"NDI",
+		"Playlist",
+		"Switcher"
+	],
+	"isPrerelease": false
+}

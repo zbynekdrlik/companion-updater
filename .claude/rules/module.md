@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple)
 
 ## resolume-simple — Resolume
 
@@ -152,3 +152,13 @@ Behaviour the tests pin down:
 - Every log line goes through `lib/redact.js` `scrub()` with the loaded key as a known secret (PEM blocks and each key body line become `<key removed>`). A repeated failure is logged once; retries back off 1 s → 30 s. Tests run against a real ssh2 server (`testing/ssh-server.js`) and assert no key line ever reaches a log or status message.
 - `runtime.permissions.filesystem: true` is required: Companion 5.1 runs node22 modules under `--permission` and lets them read only their own directory, so the key file gave `ERR_ACCESS_DENIED` without it.
 - One action `exec` (`cmd`, variables allowed); exit 0 logs `done`, anything else logs the exit code + the first 300 chars of stderr as an error.
+
+## songplayer-simple — SongPlayer program and playlists (companion-updater#99, songplayer#410)
+
+- Talks to SongPlayer's own HTTP API (`:8920/api/v1`, no auth), never to its obs-websocket facade on :4456 and never to cg OBS or Arena. snv `resolume-snv.lan`, pp `resolume-pp.lan`.
+- ONE action `cut {source}` per scene key replaces the old studio-mode trio (`preview_scene` + `wait 10` + `do_transition`, + `set_transition_duration`): SongPlayer fades by itself (its transition setting).
+- A key names its source by TEXT (scene `SP-fast`, playlist name `ytfast`, id, or `Blank` / `OBS manuál` / `Zdieľanie NB` = -2 / -1 / -3), resolved at press time: playlist ids differ per rig (ytvianoce 1303 snv, 912 pp). An unknown text re-reads `/playlists` once, then is logged and never sent.
+- 409 = SongPlayer refused (logged as warn with its `reason` and Slovak `error`); 404 = unknown playlist / NDI input off / nobody shares (error). After a failed cut the program is polled at once.
+- No program push exists (songplayer#410): `/program` is polled (default 500 ms, min 250), `/playlists` every 30 s; one request in flight per route; back-off 500 ms → 5 s while SongPlayer is silent. Verify-deploy log shapes: `Connected to SongPlayer at …` / `SongPlayer not reachable: …`.
+- The old cg OBS manual scenes (`Svedectvo`, `CG Manual`) have no SongPlayer equivalent other than `OBS manuál` (-1); cg OBS itself (:4455) did not answer on 2026-12-18.
+- Tests: `testing/fake-songplayer.js` is a real HTTP server with an allowlist of routes (`ALLOWED`); add a new endpoint there deliberately.
