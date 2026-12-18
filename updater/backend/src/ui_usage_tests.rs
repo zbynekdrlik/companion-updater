@@ -66,9 +66,11 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-/// `k` ms after 12:00 UTC, `days_ago` whole days ago: no local midnight
-/// falls into such a block at any fixed offset, so distinct days count the
-/// same in every time zone the test runs in.
+/// `k` ms after 12:00 UTC, `days_ago` whole days ago. Time zones are at
+/// most 14 h off UTC in whole quarter hours, so a block of a few ms after
+/// noon UTC never contains a local midnight (at ±12 h noon IS midnight, and
+/// `k >= 0` keeps the block after it): distinct days count the same in
+/// every time zone the test runs in.
 fn noon(days_ago: i64, k: i64) -> i64 {
     (now_ms() / DAY_MS - days_ago) * DAY_MS + 12 * 3_600_000 + k
 }
@@ -232,7 +234,7 @@ async fn an_empty_log_answers_an_empty_summary() {
 }
 
 #[tokio::test]
-async fn another_site_cannot_write_or_read_the_log() {
+async fn another_site_cannot_write_into_the_log() {
     let dir = TempDir::new("cross");
     let state = state_with(&dir);
     let body = batch(&[event(noon(0, 0), "refresh-button", "click")]);
@@ -241,14 +243,61 @@ async fn another_site_cannot_write_or_read_the_log() {
         .header("sec-fetch-mode", "no-cors")
         .body(Body::from(body))
         .unwrap();
-    assert_eq!(send(&state, req).await.0, StatusCode::FORBIDDEN);
+    let (status, text) = send(&state, req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(text, CROSS_SITE_REFUSAL);
+    assert!(state.usage.read_all().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_owner_can_open_the_summary_by_url() {
+    // A typed URL or bookmark is a top-level navigation over the public
+    // HTTPS name; the read changes nothing, so it is not guarded.
+    let dir = TempDir::new("navigate");
+    let state = state_with(&dir);
     let req = Request::get(SUMMARY_PATH)
-        .header("sec-fetch-site", "cross-site")
-        .header("sec-fetch-mode", "cors")
+        .header("sec-fetch-site", "none")
+        .header("sec-fetch-mode", "navigate")
         .body(Body::empty())
         .unwrap();
-    assert_eq!(send(&state, req).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&state, req).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_body_over_the_limit_is_refused_and_writes_nothing() {
+    let dir = TempDir::new("limit");
+    let state = state_with(&dir);
+    let pad = " ".repeat(MAX_BODY_BYTES);
+    let body = format!(
+        "{}{pad}",
+        batch(&[event(noon(0, 0), "refresh-button", "click")])
+    );
+    let (status, _) = send(&state, post(&body, "application/json")).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     assert!(state.usage.read_all().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_full_log_refuses_the_batch_whole() {
+    let dir = TempDir::new("full");
+    let mut state = state_with(&dir);
+    let one = batch(&[event(noon(0, 0), "refresh-button", "click")]);
+    // Room for exactly two stored lines.
+    let line = serde_json::to_string(&parse_batch(one.as_bytes(), now_ms()).unwrap().events[0])
+        .unwrap()
+        .len() as u64
+        + 1;
+    state.usage = Arc::new(Store::in_dir(&dir.0).with_max_bytes(2 * line));
+    for _ in 0..2 {
+        assert_eq!(
+            send(&state, post(&one, "text/plain")).await.0,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let (status, text) = send(&state, post(&one, "text/plain")).await;
+    assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(text, FULL_REFUSAL);
+    assert_eq!(state.usage.read_all().await.unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -322,6 +371,39 @@ async fn prune_keeps_the_cutoff_and_drops_older() {
     assert_eq!(left, vec![100, 101]);
     assert_eq!(store.prune(100).await.unwrap(), 0);
     assert!(!dir.0.join("ui-usage.jsonl.tmp").exists());
+}
+
+#[tokio::test]
+async fn a_write_cut_inside_a_multibyte_character_costs_one_line() {
+    let dir = TempDir::new("utf8");
+    let state = state_with(&dir);
+    send(
+        &state,
+        post(
+            &batch(&[event(noon(0, 0), "refresh-button", "click")]),
+            "text/plain",
+        ),
+    )
+    .await;
+    let path = dir.0.join(FILE_NAME);
+    let mut bytes = std::fs::read(&path).unwrap();
+    // The first byte of `č` (0xC4 0x8D), then the power went.
+    bytes.extend_from_slice(b"{\"ts_ms\":1,\"page\":\"/\",\"control\":\"\xc4");
+    std::fs::write(&path, bytes).unwrap();
+    send(
+        &state,
+        post(
+            &batch(&[event(noon(0, 1), "refresh-button", "click")]),
+            "text/plain",
+        ),
+    )
+    .await;
+    let s = summary(&state, "").await;
+    assert_eq!(row(&s, "refresh-button", "click").count, 2);
+    // The daily prune heals the file: the bad line is gone, the rest kept.
+    assert_eq!(state.usage.prune(0).await.unwrap(), 1);
+    assert!(std::str::from_utf8(&std::fs::read(&path).unwrap()).is_ok());
+    assert_eq!(state.usage.read_all().await.unwrap().len(), 2);
 }
 
 #[test]

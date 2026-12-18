@@ -6,10 +6,12 @@
 //!   `submit`): every control is covered, a new one too, with no code of its
 //!   own. Capture phase: the use is recorded before the control's own
 //!   handler runs.
-//! - The control is the nearest `data-testid`, else the element's tag as
-//!   `<tag>`, so a control with no id shows up in the summary as a gap (the
-//!   E2E suite fails such a control).
-//! - One `page` event per load while the page is visible.
+//! - Only a use of a CONTROL ([`CONTROLS`]) is recorded; a click on text or
+//!   empty space is not. The control is named by its nearest `data-testid`,
+//!   else by its tag as `<tag>`, so a control with no id shows up in the
+//!   summary as a gap (the E2E suite fails such a control).
+//! - One `page` event per load, once the page is visible (a tab opened in
+//!   the background counts when it is first shown).
 //! - Each event goes out at once by `navigator.sendBeacon` to
 //!   `POST /api/ui-usage` (fire and forget, survives a closed tab). A lost
 //!   event is statistics, never an error: nothing is logged or shown.
@@ -23,12 +25,20 @@ use serde::Serialize;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 
+/// Copy of `backend/src/ui_usage.rs` `INGEST_PATH`: change both together.
 const INGEST_PATH: &str = "/api/ui-usage";
+
+/// Everything a person can operate. The E2E suite
+/// (`e2e/tests/ui-usage.spec.ts`, `CONTROLS`) checks every match has an id:
+/// change both together.
+const CONTROLS: &str =
+    "button, a[href], input, select, textarea, summary, [role=button], [onclick]";
 
 /// The localStorage key that turns the log off in one browser.
 pub const NO_USAGE_KEY: &str = "cu_no_usage";
 
-/// The backend refuses a page or control longer than this (characters).
+/// The backend refuses a page or control longer than this (characters);
+/// copy of `backend/src/ui_usage.rs` `MAX_TEXT_CHARS`.
 const MAX_TEXT_CHARS: usize = 120;
 
 #[derive(Serialize)]
@@ -69,18 +79,20 @@ fn page_path(window: &web_sys::Window) -> String {
     window.location().pathname().unwrap_or_default()
 }
 
-/// The control an event names: the nearest `data-testid`, else `<tag>`.
-fn control_name(target: &web_sys::Element) -> String {
-    let testid = target
+/// The control an event on `target` names: `None` when it hit no control,
+/// else the control's nearest `data-testid`, else `<tag>`.
+fn control_name(target: &web_sys::Element) -> Option<String> {
+    let control = target.closest(CONTROLS).ok().flatten()?;
+    let testid = control
         .closest("[data-testid]")
         .ok()
         .flatten()
         .and_then(|found| found.get_attribute("data-testid"))
         .filter(|id| !id.is_empty());
-    match testid {
+    Some(match testid {
         Some(id) => clip(&id),
-        None => clip(&format!("<{}>", target.tag_name().to_ascii_lowercase())),
-    }
+        None => clip(&format!("<{}>", control.tag_name().to_ascii_lowercase())),
+    })
 }
 
 fn send(window: &web_sys::Window, control: String, kind: &'static str) {
@@ -120,7 +132,9 @@ pub fn install() {
             else {
                 return;
             };
-            send(&win, control_name(&target), kind);
+            if let Some(control) = control_name(&target) {
+                send(&win, control, kind);
+            }
         });
         let _ = document.add_event_listener_with_callback_and_bool(
             kind,
@@ -131,5 +145,20 @@ pub fn install() {
     }
     if !document.hidden() {
         send(&window, String::new(), "page");
+        return;
     }
+    // Opened in the background: the view counts when it is first shown.
+    let owed = std::rc::Rc::new(std::cell::Cell::new(true));
+    let doc = document.clone();
+    let on_visibility = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
+        if owed.get() && !doc.hidden() {
+            owed.set(false);
+            send(&window, String::new(), "page");
+        }
+    });
+    let _ = document.add_event_listener_with_callback(
+        "visibilitychange",
+        on_visibility.as_ref().unchecked_ref(),
+    );
+    on_visibility.forget();
 }

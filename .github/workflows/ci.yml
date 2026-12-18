@@ -78,7 +78,7 @@ jobs:
             curl -sf "$BASE_URL/healthz" >/dev/null && break
             sleep 1
           done
-          curl -sf "$BASE_URL/healthz"
+          curl -sf "$BASE_URL/healthz" || { cat "$RUNNER_TEMP/updater.log"; exit 1; }
           npx playwright test || { cat "$RUNNER_TEMP/updater.log"; exit 1; }
 
   module:

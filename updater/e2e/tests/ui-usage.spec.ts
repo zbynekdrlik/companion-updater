@@ -31,7 +31,8 @@ type UsageSummary = {
   rows: UsageRow[];
 };
 
-/** Everything a person can operate on the page. */
+/** Everything a person can operate on the page. Same selector as
+ * `frontend/src/usage.rs` `CONTROLS` (which uses records): change both. */
 const CONTROLS = "button, a[href], input, select, textarea, summary, [role=button], [onclick]";
 
 function watchConsole(page: Page): string[] {
@@ -83,16 +84,63 @@ async function clickRefresh(browser: Browser, setup: (page: Page) => Promise<voi
   expect(messages).toEqual([]);
 }
 
-test("every control of the dashboard carries a data-testid", async ({ page }) => {
-  const messages = watchConsole(page);
-  await openDashboard(page);
-  const missing = await page.locator(CONTROLS).evaluateAll((els) =>
+async function controlsWithoutId(page: Page): Promise<string[]> {
+  return page.locator(CONTROLS).evaluateAll((els) =>
     els
       .filter((el) => !el.closest("[data-testid]"))
       .map((el) => `<${el.tagName.toLowerCase()}> ${(el.textContent ?? "").trim().slice(0, 40)}`),
   );
-  expect(missing, "controls the usage log could only name by their tag").toEqual([]);
+}
+
+test("every control of the dashboard carries a data-testid", async ({ page }) => {
+  const messages = watchConsole(page);
+  await openDashboard(page);
+  expect(await controlsWithoutId(page), "controls the usage log could only name by their tag").toEqual([]);
   expect(await page.locator(CONTROLS).count()).toBeGreaterThanOrEqual(2);
+  expect(messages).toEqual([]);
+});
+
+test("every control carries a data-testid with an update available", async ({ page }) => {
+  // The state CI's binary never reaches by itself (no Companion there): an
+  // update waiting, the button enabled, release notes with links. The page
+  // only reads these two endpoints; nothing is clicked.
+  await page.route("**/api/status", (route) =>
+    route.fulfill({
+      json: {
+        current_version: "v5.1.3",
+        latest_version: "v5.1.4",
+        update_available: true,
+        service_active: true,
+        service_enabled: true,
+        can_update: true,
+        cooldown_remaining: 0,
+        last_checked: "12:00:00",
+        error: null,
+        updater_version: "v0.0.0-e2e",
+      },
+    }),
+  );
+  await page.route("**/api/release-notes", (route) =>
+    route.fulfill({
+      json: {
+        releases: [
+          {
+            version: "v5.1.4",
+            published: "2026-12-01",
+            url: "https://github.com/bitfocus/companion/releases/tag/v5.1.4",
+            html: '<ul><li>Fix <a href="https://github.com/bitfocus/companion/pull/1">#1</a></li></ul>',
+          },
+        ],
+        error: null,
+      },
+    }),
+  );
+  const messages = watchConsole(page);
+  await openDashboard(page);
+  await expect(page.getByTestId("update-button")).toBeEnabled();
+  await expect(page.getByTestId("release-notes-github")).toBeVisible();
+  await expect(page.locator(".release-body a")).toHaveCount(1);
+  expect(await controlsWithoutId(page), "controls the usage log could only name by their tag").toEqual([]);
   expect(messages).toEqual([]);
 });
 
@@ -101,6 +149,8 @@ test("a person's click on a control shows up in the summary endpoint", async ({ 
   const messages = watchConsole(page);
   await asAPerson(page);
   await openDashboard(page);
+  // A click on text is no use of a control: recorded as nothing.
+  await page.locator("h1").click();
   await page.getByTestId("refresh-button").click();
 
   await expect
@@ -108,6 +158,9 @@ test("a person's click on a control shows up in the summary endpoint", async ({ 
     .toBe(count(before, "refresh-button", "click") + 1);
   const after = await summary(request);
   expect(count(after, "", "page")).toBe(count(before, "", "page") + 1);
+  expect(after.rows.filter((r) => r.control.startsWith("<")), "uses that named no control").toEqual(
+    before.rows.filter((r) => r.control.startsWith("<")),
+  );
   const row = after.rows.find((r) => r.control === "refresh-button" && r.kind === "click")!;
   expect(row.days_used).toBeGreaterThanOrEqual(1);
   expect(row.last_ms).toBeGreaterThanOrEqual(row.first_ms);

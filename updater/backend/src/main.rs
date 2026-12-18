@@ -202,7 +202,7 @@ async fn update_stream_handler(
     headers: HeaderMap,
 ) -> Result<Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>>, (StatusCode, String)>
 {
-    guard::reject_cross_site(&headers)?;
+    guard::reject_cross_site(&headers, guard::UPGRADE_REFUSAL)?;
     {
         let mut running = state.update_running.lock().await;
         if *running {

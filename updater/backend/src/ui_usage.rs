@@ -19,9 +19,16 @@
 //! - The store is an append-only JSON-lines file in the unit's
 //!   `StateDirectory` ([`Store`]), pruned to [`RETENTION_DAYS`] at startup
 //!   and daily ([`spawn_pruner`]). The volume is a few events a day on one
-//!   page; the store is this one type if that ever changes.
-//! - Both routes sit behind [`crate::guard::reject_cross_site`]: another
-//!   site cannot write into the statistics through a logged-in browser.
+//!   page; the store is this one type if that ever changes. The file never
+//!   grows past [`MAX_FILE_BYTES`] (the LAN path has no login, and the
+//!   service writes as root onto the rig's system disk): a batch that would
+//!   is refused with a 507.
+//! - The POST sits behind [`crate::guard::reject_cross_site`]: another site
+//!   cannot write into the statistics through a logged-in browser. The
+//!   summary is a read the owner opens by URL (a navigation), so it is not
+//!   guarded; another site cannot read it without CORS.
+//! - The frontend keeps copies of [`INGEST_PATH`] and [`MAX_TEXT_CHARS`]
+//!   (`frontend/src/usage.rs`): change both together.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
@@ -63,6 +70,16 @@ const DAY_MS: i64 = 86_400_000;
 
 /// The file in the state directory.
 const FILE_NAME: &str = "ui-usage.jsonl";
+
+/// The largest the log may grow (about 100 000 events, decades of this
+/// dashboard's real use).
+pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The 507 text of a batch the full log cannot take.
+pub const FULL_REFUSAL: &str = "the ui usage log is full; nothing written";
+
+/// The guard's 403 text for a usage batch from another site.
+const CROSS_SITE_REFUSAL: &str = "Usage events can only be sent from the dashboard itself.";
 
 /// The 400 text of a batch that is not taken (never echoes the body).
 pub const BATCH_REFUSAL: &str =
@@ -246,7 +263,22 @@ pub fn summarize(events: &[UsageEvent], now_ms: i64, days: u32) -> UsageSummary 
 #[derive(Debug)]
 pub struct Store {
     path: PathBuf,
+    max_bytes: u64,
     lock: Mutex<()>,
+}
+
+/// Why an append was not stored.
+#[derive(Debug)]
+pub enum AppendError {
+    /// The log would grow past its cap; nothing was written.
+    Full,
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for AppendError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
 }
 
 impl Store {
@@ -254,8 +286,16 @@ impl Store {
     pub fn in_dir(dir: impl Into<PathBuf>) -> Self {
         Self {
             path: dir.into().join(FILE_NAME),
+            max_bytes: MAX_FILE_BYTES,
             lock: Mutex::new(()),
         }
+    }
+
+    /// The same store with another size cap (tests).
+    #[cfg(test)]
+    pub fn with_max_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_bytes = max_bytes;
+        self
     }
 
     /// The store in the unit's `StateDirectory`.
@@ -263,8 +303,9 @@ impl Store {
         Self::in_dir(crate::update::state_dir())
     }
 
-    /// Append `events`, all in one write.
-    pub async fn append(&self, events: &[UsageEvent]) -> std::io::Result<()> {
+    /// Append `events`, all in one write; refused whole when the log would
+    /// grow past its cap.
+    pub async fn append(&self, events: &[UsageEvent]) -> Result<(), AppendError> {
         let mut text = String::new();
         for e in events {
             text.push_str(&serde_json::to_string(e).map_err(std::io::Error::other)?);
@@ -272,7 +313,8 @@ impl Store {
         }
         let _held = self.lock.lock().await;
         let path = self.path.clone();
-        tokio::task::spawn_blocking(move || {
+        let max_bytes = self.max_bytes;
+        tokio::task::spawn_blocking(move || -> Result<(), AppendError> {
             let mut text = text;
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
@@ -287,29 +329,41 @@ impl Store {
             if ends_without_newline(&mut file)? {
                 text.insert(0, '\n');
             }
-            file.write_all(text.as_bytes())
+            let size = file.metadata()?.len();
+            if size + text.len() as u64 > max_bytes {
+                return Err(AppendError::Full);
+            }
+            file.write_all(text.as_bytes())?;
+            Ok(())
         })
         .await
-        .map_err(std::io::Error::other)?
+        .map_err(|e| AppendError::Io(std::io::Error::other(e)))?
     }
 
     /// Every stored event. A missing file is an empty log; a line that does
-    /// not parse (a write torn by a power cut) is skipped and logged.
+    /// not parse (a write torn by a power cut, even inside a multi-byte
+    /// character) is skipped and logged.
     pub async fn read_all(&self) -> std::io::Result<Vec<UsageEvent>> {
         let _held = self.lock.lock().await;
-        self.read_unlocked().await
+        Ok(self.read_unlocked().await?.0)
     }
 
-    async fn read_unlocked(&self) -> std::io::Result<Vec<UsageEvent>> {
-        let text = match tokio::fs::read_to_string(&self.path).await {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+    /// The events and the number of unreadable lines skipped. Read as bytes
+    /// and parsed line by line, so one bad byte costs one line, never the
+    /// whole log.
+    async fn read_unlocked(&self) -> std::io::Result<(Vec<UsageEvent>, usize)> {
+        let bytes = match tokio::fs::read(&self.path).await {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((vec![], 0)),
             Err(e) => return Err(e),
         };
         let mut events = Vec::new();
         let mut skipped = 0usize;
-        for line in text.lines().filter(|l| !l.trim().is_empty()) {
-            match serde_json::from_str::<UsageEvent>(line) {
+        for line in bytes
+            .split(|b| *b == b'\n')
+            .filter(|l| !l.trim_ascii().is_empty())
+        {
+            match serde_json::from_slice::<UsageEvent>(line) {
                 Ok(e) => events.push(e),
                 Err(_) => skipped += 1,
             }
@@ -317,16 +371,17 @@ impl Store {
         if skipped > 0 {
             tracing::warn!(skipped, path = %self.path.display(), "ui usage: unreadable lines skipped");
         }
-        Ok(events)
+        Ok((events, skipped))
     }
 
-    /// Drop every event older than `cutoff_ms` (temp file + rename, so a
-    /// crash leaves either the old or the new log). The number dropped.
+    /// Drop every event older than `cutoff_ms` and every unreadable line
+    /// (temp file, fsync, rename: a power cut leaves either the old or the
+    /// new log). The number of lines dropped.
     pub async fn prune(&self, cutoff_ms: i64) -> std::io::Result<usize> {
         let _held = self.lock.lock().await;
-        let events = self.read_unlocked().await?;
+        let (events, unreadable) = self.read_unlocked().await?;
         let kept: Vec<&UsageEvent> = events.iter().filter(|e| e.ts_ms >= cutoff_ms).collect();
-        let dropped = events.len() - kept.len();
+        let dropped = events.len() - kept.len() + unreadable;
         if dropped == 0 {
             return Ok(0);
         }
@@ -336,8 +391,19 @@ impl Store {
             text.push('\n');
         }
         let tmp = self.path.with_extension("jsonl.tmp");
-        tokio::fs::write(&tmp, text).await?;
-        tokio::fs::rename(&tmp, &self.path).await?;
+        let path = self.path.clone();
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            let mut file = std::fs::File::create(&tmp)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            std::fs::rename(&tmp, &path)?;
+            if let Some(dir) = path.parent() {
+                std::fs::File::open(dir)?.sync_all()?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(std::io::Error::other)??;
         Ok(dropped)
     }
 }
@@ -377,7 +443,7 @@ pub async fn post_ui_usage(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(refused) = crate::guard::reject_cross_site(&headers) {
+    if let Err(refused) = crate::guard::reject_cross_site(&headers, CROSS_SITE_REFUSAL) {
         return refused.into_response();
     }
     let now_ms = chrono::Utc::now().timestamp_millis();
@@ -399,7 +465,15 @@ pub async fn post_ui_usage(
             );
             StatusCode::NO_CONTENT.into_response()
         }
-        Err(e) => {
+        Err(AppendError::Full) => {
+            tracing::warn!(
+                events = batch.events.len(),
+                max_bytes = MAX_FILE_BYTES,
+                "ui usage: the log is full, a batch was refused"
+            );
+            (StatusCode::INSUFFICIENT_STORAGE, FULL_REFUSAL).into_response()
+        }
+        Err(AppendError::Io(e)) => {
             tracing::warn!(error = %e, "ui usage: a batch could not be stored");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -420,12 +494,8 @@ pub struct SummaryQuery {
 /// `GET /api/ui-usage/summary?days=N`.
 pub async fn get_ui_usage_summary(
     State(state): State<AppState>,
-    headers: HeaderMap,
     Query(query): Query<SummaryQuery>,
 ) -> Response {
-    if let Err(refused) = crate::guard::reject_cross_site(&headers) {
-        return refused.into_response();
-    }
     let days = match parse_days(query.days.as_deref()) {
         Ok(days) => days,
         Err(refusal) => return (StatusCode::BAD_REQUEST, refusal).into_response(),
