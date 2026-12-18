@@ -1,0 +1,11 @@
+{
+  "name": "companion-updater-e2e",
+  "private": true,
+  "description": "Playwright E2E suite of the update dashboard (runs against a live binary: BASE_URL)",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0"
+  }
+}
