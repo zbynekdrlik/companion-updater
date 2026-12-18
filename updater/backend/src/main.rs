@@ -4,6 +4,7 @@ mod guard;
 mod releases;
 mod safety;
 mod static_files;
+mod ui_usage;
 mod update;
 mod version;
 
@@ -12,11 +13,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::{
+    extract::DefaultBodyLimit,
     extract::State,
     http::{HeaderMap, StatusCode},
     response::sse::{Event, KeepAlive, Sse},
     response::Json,
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use chrono::Local;
@@ -34,6 +36,8 @@ struct AppState {
     last_update: Arc<Mutex<Option<Instant>>>,
     update_running: Arc<Mutex<bool>>,
     releases: releases::ReleaseCache,
+    /// The dashboard's usage log (#84).
+    usage: Arc<ui_usage::Store>,
 }
 
 #[derive(Serialize)]
@@ -80,11 +84,19 @@ async fn main() {
         last_update: Arc::new(Mutex::new(None)),
         update_running: Arc::new(Mutex::new(false)),
         releases: releases::ReleaseCache::default(),
+        usage: Arc::new(ui_usage::Store::in_state_dir()),
     };
+    ui_usage::spawn_pruner(state.usage.clone());
 
     let app = router(state);
 
-    let addr: SocketAddr = "0.0.0.0:8081".parse().unwrap();
+    // COMPANION_UPDATER_LISTEN lets the E2E suite run the binary on a free
+    // port (CI, a dev box where 8081 is taken); the rigs use the default.
+    let listen =
+        std::env::var("COMPANION_UPDATER_LISTEN").unwrap_or_else(|_| "0.0.0.0:8081".to_string());
+    let addr: SocketAddr = listen
+        .parse()
+        .unwrap_or_else(|e| panic!("COMPANION_UPDATER_LISTEN {listen:?} is not an address: {e}"));
     tracing::info!("companion-updater listening on {}", addr);
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
@@ -96,6 +108,11 @@ fn router(state: AppState) -> Router {
         .route("/api/status", get(status_handler))
         .route("/api/release-notes", get(release_notes_handler))
         .route("/api/update/stream", get(update_stream_handler))
+        .route(
+            ui_usage::INGEST_PATH,
+            post(ui_usage::post_ui_usage).layer(DefaultBodyLimit::max(ui_usage::MAX_BODY_BYTES)),
+        )
+        .route(ui_usage::SUMMARY_PATH, get(ui_usage::get_ui_usage_summary))
         .route("/healthz", get(|| async { "ok" }))
         .fallback(get(static_files::asset))
         .with_state(state)
@@ -244,6 +261,9 @@ mod tests {
             last_update: Arc::new(Mutex::new(None)),
             update_running: Arc::new(Mutex::new(true)),
             releases: releases::ReleaseCache::default(),
+            usage: Arc::new(ui_usage::Store::in_dir(
+                std::env::temp_dir().join("cu-unused"),
+            )),
         };
         let mut req = Request::builder().uri("/api/update/stream");
         for (k, v) in headers {
