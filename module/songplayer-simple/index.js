@@ -147,7 +147,10 @@ class SongPlayerSimpleInstance extends InstanceBase {
 				this.log('debug', `Poll missed once (${err.message}); not reporting yet`)
 				return
 			}
-			if (this.lastHealth !== err.message) this.log('warn', `SongPlayer not reachable: ${err.message}`)
+			// Warn once per outage; the cause may flip (timeout / EHOSTUNREACH) while the host is off.
+			const down = this.lastHealth !== null && this.lastHealth !== 'ok'
+			if (!down) this.log('warn', `SongPlayer not reachable: ${err.message}`)
+			else if (this.lastHealth !== err.message) this.log('debug', `Still not reachable: ${err.message}`)
 			this.lastHealth = err.message
 			this.program = null
 			this.updateStatus(InstanceStatus.ConnectionFailure, err.message)

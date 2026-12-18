@@ -3,7 +3,7 @@
 	"name": "SongPlayer Simple",
 	"shortname": "songplayer-simple",
 	"description": "SongPlayer (the church's media player and program switcher) through its HTTP API: cut the program to a source in one action, preview/take, playlist transport, program feedback.",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"license": "MIT",
 	"repository": "git+https://github.com/zbynekdrlik/companion-updater.git",
 	"bugs": "https://github.com/zbynekdrlik/companion-updater/issues",
