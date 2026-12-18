@@ -65,7 +65,15 @@ value in `updater_version`.
 - `GET /api/release-notes` (`backend/src/releases.rs`): GitHub releases of bitfocus/companion, stable only (also no `-` in the tag), newer than installed up to the latest stable Linux build; up to date = the installed version's notes. Bitfocus's packages API has no notes.
 - Unauthenticated GitHub = 60 requests/hour/IP: list cached 10 min, a failed fetch blocks retries for 60 s and serves the stale list.
 - The frontend sets the notes with `inner_html`, so `render()` escapes raw HTML and rewrites every link/image target outside http(s)/mailto to `#`. Keep both when touching it.
-- `cargo fmt --all` reformats files CI never checked (update.rs, safety.rs, ...). Format only the files you changed (`rustfmt --edition 2021 <file>`).
+- `cargo fmt --all` reformats files CI never checked (update.rs, safety.rs, ...). Format only the files you changed (`rustfmt --edition 2021 <file>`). `rustfmt main.rs` also formats every module it declares.
+
+## Dashboard usage log (#84)
+
+- Every control use is recorded by `frontend/src/usage.rs` (capture listener per `click`/`change`, named by the nearest `data-testid`, sent by `sendBeacon`); `backend/src/ui_usage.rs` stores it in `/var/lib/companion-updater/ui-usage.jsonl` (400 days, 16 MiB cap → 507) and answers `GET /api/ui-usage/summary?days=N`. Read it over the LAN (`http://<rig>:8081/api/ui-usage/summary`) or the public URL; only the POST is cross-site guarded.
+- **A new control needs a `data-testid`**, or E2E `every control … carries a data-testid` fails. `CONTROLS` (what counts as a control) exists in `usage.rs` and in `e2e/tests/ui-usage.spec.ts`: change both.
+- Playwright sessions record nothing (`navigator.webdriver`); the positive specs override it. Each live run of the suite on a rig adds 2 `refresh-button` clicks + 3 page views to that rig's statistics (the first ones, 2026-12-18, are deploy-verification traffic).
+- E2E locally: port 8081 is taken on dev1, so start the binary with `STATE_DIRECTORY=$(mktemp -d) COMPANION_UPDATER_LISTEN=127.0.0.1:18081 target/debug/companion-updater &`, then `cd updater/e2e && BASE_URL=http://127.0.0.1:18081 npx playwright test`. `@playwright/test` is pinned to 1.64.0 because the box's shared browsers in `/opt/ms-playwright` stop at chromium-1248; never `playwright install` in this account (hook-blocked). Against a rig: `BASE_URL=http://companion.lan:8081`, pp `http://100.101.72.101:8081`.
+- CI pins trunk (`v0.22.2`): `version: latest` once fell back to 0.19.1, whose loader makes wasm-bindgen 0.2.130 log a deprecation warning, and the console-clean E2E failed every test.
 
 ## Hosts
 
