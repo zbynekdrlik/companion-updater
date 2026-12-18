@@ -59,9 +59,9 @@ pub fn ReleaseNotesCard() -> impl IntoView {
                             <div class="release-head">
                                 <span class="release-version">{r.version.clone()}</span>
                                 <span class="release-date">{r.published.clone()}</span>
-                                <a class="release-link" href={r.url.clone()} target="_blank" rel="noopener noreferrer">"GitHub"</a>
+                                <a class="release-link" data-testid="release-notes-github" href={r.url.clone()} target="_blank" rel="noopener noreferrer">"GitHub"</a>
                             </div>
-                            <div class="release-body" inner_html={r.html.clone()}></div>
+                            <div class="release-body" data-testid="release-notes-body" inner_html={r.html.clone()}></div>
                         </section>
                     }).collect_view()}
                 }.into_any(),

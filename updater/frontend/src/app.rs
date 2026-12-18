@@ -64,7 +64,7 @@ pub fn App() -> impl IntoView {
             <crate::components::release_notes::ReleaseNotesCard />
 
             <div class="actions">
-                <button class="refresh-btn" on:click=refresh>"Refresh"</button>
+                <button class="refresh-btn" data-testid="refresh-button" on:click=refresh>"Refresh"</button>
             </div>
         </div>
     }
