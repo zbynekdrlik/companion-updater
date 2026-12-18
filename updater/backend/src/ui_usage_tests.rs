@@ -231,6 +231,7 @@ async fn an_empty_log_answers_an_empty_summary() {
     let dir = TempDir::new("empty");
     let s = summary(&state_with(&dir), "").await;
     assert_eq!((s.events, s.first_ms, s.rows.len()), (0, None, 0));
+    assert_eq!((s.log_bytes, s.log_max_bytes), (0, MAX_FILE_BYTES));
 }
 
 #[tokio::test]
@@ -298,6 +299,9 @@ async fn a_full_log_refuses_the_batch_whole() {
     assert_eq!(status, StatusCode::INSUFFICIENT_STORAGE);
     assert_eq!(text, FULL_REFUSAL);
     assert_eq!(state.usage.read_all().await.unwrap().len(), 2);
+    // The summary shows the log at its cap.
+    let full = summary(&state, "").await;
+    assert_eq!((full.log_bytes, full.log_max_bytes), (2 * line, 2 * line));
 }
 
 #[tokio::test]

@@ -195,6 +195,11 @@ pub struct UsageSummary {
     pub first_ms: Option<i64>,
     /// Most used first; ties by page, control, kind.
     pub rows: Vec<UsageRow>,
+    /// The log's size now and its cap ([`MAX_FILE_BYTES`]): at the cap new
+    /// uses are refused (507) until old ones age out, so a full log shows
+    /// here, not only as counts that stop growing.
+    pub log_bytes: u64,
+    pub log_max_bytes: u64,
 }
 
 /// The local calendar day of `ts_ms` on this rig.
@@ -255,6 +260,8 @@ pub fn summarize(events: &[UsageEvent], now_ms: i64, days: u32) -> UsageSummary 
         events: rows.iter().map(|r| r.count).sum(),
         first_ms: rows.iter().map(|r| r.first_ms).min(),
         rows,
+        log_bytes: 0,
+        log_max_bytes: MAX_FILE_BYTES,
     }
 }
 
@@ -338,6 +345,21 @@ impl Store {
         })
         .await
         .map_err(|e| AppendError::Io(std::io::Error::other(e)))?
+    }
+
+    /// The cap the log never grows past.
+    pub fn max_bytes(&self) -> u64 {
+        self.max_bytes
+    }
+
+    /// The log's size in bytes (0 when it does not exist yet).
+    pub async fn size_bytes(&self) -> std::io::Result<u64> {
+        let _held = self.lock.lock().await;
+        match tokio::fs::metadata(&self.path).await {
+            Ok(meta) => Ok(meta.len()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            Err(e) => Err(e),
+        }
     }
 
     /// Every stored event. A missing file is an empty log; a line that does
@@ -466,7 +488,7 @@ pub async fn post_ui_usage(
             StatusCode::NO_CONTENT.into_response()
         }
         Err(AppendError::Full) => {
-            tracing::warn!(
+            tracing::error!(
                 events = batch.events.len(),
                 max_bytes = MAX_FILE_BYTES,
                 "ui usage: the log is full, a batch was refused"
@@ -500,13 +522,18 @@ pub async fn get_ui_usage_summary(
         Ok(days) => days,
         Err(refusal) => return (StatusCode::BAD_REQUEST, refusal).into_response(),
     };
-    match state.usage.read_all().await {
-        Ok(events) => Json(summarize(
-            &events,
-            chrono::Utc::now().timestamp_millis(),
-            days,
-        ))
-        .into_response(),
+    let read = async {
+        let events = state.usage.read_all().await?;
+        let bytes = state.usage.size_bytes().await?;
+        Ok::<_, std::io::Error>((events, bytes))
+    };
+    match read.await {
+        Ok((events, bytes)) => {
+            let mut summary = summarize(&events, chrono::Utc::now().timestamp_millis(), days);
+            summary.log_bytes = bytes;
+            summary.log_max_bytes = state.usage.max_bytes();
+            Json(summary).into_response()
+        }
         Err(e) => {
             tracing::warn!(error = %e, "ui usage: the summary could not be read");
             (

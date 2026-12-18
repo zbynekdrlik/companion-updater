@@ -10,7 +10,7 @@ import { test, expect, type APIRequestContext, type Browser, type Page } from "@
 //
 // Runs against a live binary (BASE_URL): the fresh build in CI, and a rig
 // after a deploy. On a rig the person's clicks land in the rig's statistics
-// (two Refresh clicks and two page views per run), and only Refresh is ever
+// (two Refresh clicks and three page views per run), and only Refresh is ever
 // clicked: it reads status, it changes nothing.
 
 type UsageRow = {
@@ -166,6 +166,36 @@ test("a person's click on a control shows up in the summary endpoint", async ({ 
   expect(row.last_ms).toBeGreaterThanOrEqual(row.first_ms);
   expect(row.last_ms).toBeLessThanOrEqual(after.now_ms);
   expect(after.events).toBe(after.rows.reduce((n, r) => n + r.count, 0));
+  expect(messages).toEqual([]);
+});
+
+test("a tab opened in the background counts its view once, when first shown", async ({ page, request }) => {
+  const before = count(await summary(request), "", "page");
+  const messages = watchConsole(page);
+  await asAPerson(page);
+  await page.addInitScript(() => {
+    let hidden = true;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => (hidden ? "hidden" : "visible"),
+    });
+    (window as unknown as { cuShow: () => void }).cuShow = () => {
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  });
+  await openDashboard(page);
+  await new Promise((r) => setTimeout(r, 1_000));
+  expect(count(await summary(request), "", "page"), "a hidden load counts no view").toBe(before);
+  await page.evaluate(() => (window as unknown as { cuShow: () => void }).cuShow());
+  await expect
+    .poll(async () => count(await summary(request), "", "page"), { timeout: 10_000 })
+    .toBe(before + 1);
+  // Shown again later (another tab and back): still the one view of this load.
+  await page.evaluate(() => (window as unknown as { cuShow: () => void }).cuShow());
+  await new Promise((r) => setTimeout(r, 1_000));
+  expect(count(await summary(request), "", "page")).toBe(before + 1);
   expect(messages).toEqual([]);
 });
 

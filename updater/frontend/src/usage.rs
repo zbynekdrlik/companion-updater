@@ -2,10 +2,13 @@
 //! airuleset#1450): every use of every control is recorded generically, so
 //! the owner can judge from data which controls are used.
 //!
-//! - ONE capture-phase listener on `document` per kind (`click`, `change`,
-//!   `submit`): every control is covered, a new one too, with no code of its
-//!   own. Capture phase: the use is recorded before the control's own
-//!   handler runs.
+//! - ONE capture-phase listener on `document` per kind (`click`, `change`):
+//!   every control is covered, a new one too, with no code of its own.
+//!   Capture phase: the use is recorded before the control's own handler
+//!   runs. A form's submit is not listened to: it comes from a click on its
+//!   submit button (recorded) or Enter in a field, and its target, the
+//!   `<form>`, is no control. The backend still takes the `submit` kind
+//!   (songplayer's wire format).
 //! - Only a use of a CONTROL ([`CONTROLS`]) is recorded; a click on text or
 //!   empty space is not. The control is named by its nearest `data-testid`,
 //!   else by its tag as `<tag>`, so a control with no id shows up in the
@@ -123,7 +126,7 @@ pub fn install() {
     let Some(document) = window.document() else {
         return;
     };
-    for kind in ["click", "change", "submit"] {
+    for kind in ["click", "change"] {
         let win = window.clone();
         let listener = Closure::<dyn FnMut(web_sys::Event)>::new(move |ev: web_sys::Event| {
             let Some(target) = ev
