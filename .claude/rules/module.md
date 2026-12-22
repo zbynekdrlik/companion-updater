@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple, vswitcher-simple)
 
 ## resolume-simple — Resolume
 
@@ -166,3 +166,12 @@ Behaviour the tests pin down:
 - Migrated with tRPC (`controls.watchControl` for live entity ids, then `entities.add` `cut` + `setOption source` + `setEnabled`, `entities.remove` of `preview_scene` / `do_transition` / `set_transition_duration` / `internal wait 10`). Disable a connection: `instances.connections.setEnabled {connectionId, enabled:false}`.
 - Live test without touching the picture: a temporary key on empty page 99 with `cut` to the source ALREADY on program (SongPlayer's `bus.cut` returns early for the selected source), and `cut zdieľanie nb` while `share.state` is `idle` (404 "nobody shares a screen"). Check the program right before pressing; delete the key with `controls.resetControls {locations, newType:null}`.
 - Deploy to pp from this box: `companion-pp.lan` does not resolve here, and `deploy.sh`'s local `curl` needs the name, so run `module/deploy.sh 100.101.72.101 <module>` (`~/.ssh/config` has `Host 100.101.72.101` / `HostKeyAlias companion-pp.lan`).
+
+## vswitcher-simple — our own vision mixer, beside the strih OBS (companion-updater#106, vswitcher#2)
+
+- Speaks vswitcher's API v1 over one WebSocket (`ws://<strih>:8780/api/v1/ws`, zbynekdrlik/vswitcher `docs/API.md`): state pushed, commands answered by `id`. Commands are never queued.
+- **Both mixers run in parallel by the owner's decision (2026-12-22):** the `obs-studio` connection (`strih-obs`) stays enabled and its actions stay on the keys; the vswitcher ones stand beside them. Do not remove either before the owner says that the takeover is final.
+- A vswitcher action never goes inside a branch that asks OBS (`logic_if scene_item_active` on the `CG` key): with OBS gone the answer is always "off". Use vswitcher's own `toggle`.
+- Same things, two names: OBS `CG-presenter` = layer `presenter`, OBS `CG-obs` in `CG bridge` = layer `sp-program`, scene `Cam 1` = `cam1`.
+- `vswitcher not reachable` is the normal state while the strih runs OBS; presses are then only debug lines.
+- It uses `ws`, not the WebSocket built into Node: only a TCP reset (`resetAndDestroy`) throws away a press held back by a stalled network; after a normal close it would still arrive, seconds late. Real server without pictures: `vswitcher-sim` on dev1 (`dev1.lan:8780`).
