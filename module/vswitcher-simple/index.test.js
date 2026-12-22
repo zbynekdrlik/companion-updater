@@ -3,6 +3,7 @@
 const { test, beforeEach, afterEach } = require('node:test')
 const assert = require('node:assert/strict')
 const { startFake, until } = require('./testing/fake-vswitcher')
+const { startProxy } = require('./testing/stalling-proxy')
 
 /**
  * Load index.js with the Companion SDK's runtime pieces replaced: the real
@@ -322,4 +323,60 @@ test('every preset uses actions, options and feedbacks that exist', async () => 
 			assert.deepEqual(Object.keys(options).sort(), inst.feedbacks[feedbackId].options.map((o) => o.id).sort())
 		}
 	}
+})
+
+test('a press lost in a network stall never arrives later', async () => {
+	const proxy = await startProxy(fake.port)
+	await inst.init({ host: '127.0.0.1', port: proxy.port })
+	await until(() => inst.state)
+	proxy.stalled = true
+	await press('take', { kind: 'cut' })
+	assert.equal(logged('error', 'take'), 1)
+	await until(() => proxy.resets >= 1)
+	proxy.resume()
+	await until(() => inst.state)
+	await press('preview', { source: 'cam3' })
+	assert.deepEqual(fake.commands, [['preview', { source: 'cam3' }]])
+	await inst.destroy()
+	await until(() => proxy.open === 0)
+	await proxy.stop()
+})
+
+test('a command without an answer ends the connection, so it cannot be done late', async () => {
+	inst.linkOptions.silenceMs = 5000
+	await connect()
+	fake.deaf = true
+	await press('take', { kind: 'cut' })
+	assert.equal(logged('warn', 'not reachable'), 1)
+	await until(() => fake.connections === 2)
+})
+
+test('a frozen mixer does not collect connections', async () => {
+	const proxy = await startProxy(fake.port)
+	fake.mute = true
+	fake.noAlive = true
+	inst.linkOptions = { ...inst.linkOptions, connectTimeoutMs: 40 }
+	await inst.init({ host: '127.0.0.1', port: proxy.port })
+	await until(() => fake.connections > 5)
+	assert.ok(proxy.open <= 2, `${proxy.open} connections are open`)
+	await inst.destroy()
+	await until(() => proxy.open === 0)
+	await proxy.stop()
+})
+
+test('a closed port is said at once and by its name', async () => {
+	const port = fake.port
+	await fake.stop()
+	inst.linkOptions.connectTimeoutMs = 5000
+	await inst.init({ host: '127.0.0.1', port })
+	await until(() => logged('warn', 'ECONNREFUSED') === 1)
+	fake = await startFake(port)
+})
+
+test('saving the settings again keeps the lists and presets', async () => {
+	await connect()
+	await inst.configUpdated({ host: '127.0.0.1', port: fake.port })
+	await until(() => inst.state)
+	assert.equal(inst.actions.preview.options[0].choices.length, 5)
+	assert.ok(inst.presets.preview_cam1)
 })
