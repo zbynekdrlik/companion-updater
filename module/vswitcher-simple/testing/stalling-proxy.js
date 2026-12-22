@@ -10,8 +10,10 @@ const net = require('node:net')
 async function startProxy(target) {
 	const proxy = { stalled: false, open: 0, resets: 0 }
 	const held = []
+	const clients = new Set()
 	const server = net.createServer((client) => {
 		proxy.open++
+		clients.add(client)
 		const mixer = net.connect(target, '127.0.0.1')
 		let waiting = []
 		const release = () => {
@@ -26,7 +28,10 @@ async function startProxy(target) {
 			waiting = []
 			mixer.destroy()
 		})
-		client.on('close', () => proxy.open--)
+		client.on('close', () => {
+			clients.delete(client)
+			proxy.open--
+		})
 		mixer.on('error', () => client.destroy())
 		mixer.on('close', () => client.destroy())
 	})
@@ -36,7 +41,10 @@ async function startProxy(target) {
 		proxy.stalled = false
 		held.forEach((release) => release())
 	}
-	proxy.stop = () => new Promise((ok) => server.close(ok))
+	proxy.stop = () => {
+		for (const client of clients) client.destroy()
+		return new Promise((ok) => server.close(ok))
+	}
 	return proxy
 }
 

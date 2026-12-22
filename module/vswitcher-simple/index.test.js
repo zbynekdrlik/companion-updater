@@ -325,8 +325,9 @@ test('every preset uses actions, options and feedbacks that exist', async () => 
 	}
 })
 
-test('a press lost in a network stall never arrives later', async () => {
+test('a press lost in a network stall never arrives later', async (t) => {
 	const proxy = await startProxy(fake.port)
+	t.after(() => proxy.stop())
 	await inst.init({ host: '127.0.0.1', port: proxy.port })
 	await until(() => inst.state)
 	proxy.stalled = true
@@ -339,7 +340,6 @@ test('a press lost in a network stall never arrives later', async () => {
 	assert.deepEqual(fake.commands, [['preview', { source: 'cam3' }]])
 	await inst.destroy()
 	await until(() => proxy.open === 0)
-	await proxy.stop()
 })
 
 test('a command without an answer ends the connection, so it cannot be done late', async () => {
@@ -351,8 +351,9 @@ test('a command without an answer ends the connection, so it cannot be done late
 	await until(() => fake.connections === 2)
 })
 
-test('a frozen mixer does not collect connections', async () => {
+test('a frozen mixer does not collect connections', async (t) => {
 	const proxy = await startProxy(fake.port)
+	t.after(() => proxy.stop())
 	fake.mute = true
 	fake.noAlive = true
 	inst.linkOptions = { ...inst.linkOptions, connectTimeoutMs: 40 }
@@ -361,7 +362,6 @@ test('a frozen mixer does not collect connections', async () => {
 	assert.ok(proxy.open <= 2, `${proxy.open} connections are open`)
 	await inst.destroy()
 	await until(() => proxy.open === 0)
-	await proxy.stop()
 })
 
 test('a closed port is said at once and by its name', async () => {
