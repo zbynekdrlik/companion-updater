@@ -1,0 +1,21 @@
+{
+	"name": "vswitcher-simple",
+	"version": "0.1.0",
+	"description": "Companion control for vswitcher (our own vision mixer) through its API v1: preview, cut, fade, CG layers, Moderatori, Grading, recording, with the state pushed over a WebSocket.",
+	"main": "index.js",
+	"type": "commonjs",
+	"license": "MIT",
+	"private": true,
+	"scripts": {
+		"test": "node --experimental-websocket --test"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"dependencies": {
+		"@companion-module/base": "1.13.6"
+	},
+	"devDependencies": {
+		"ws": "8.18.0"
+	}
+}
