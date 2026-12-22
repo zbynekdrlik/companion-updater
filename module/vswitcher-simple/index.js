@@ -47,6 +47,7 @@ class VswitcherInstance extends InstanceBase {
 		this.link = null
 		this.downWhy = null
 		this.seen = false
+		this.sourcesKey = null
 		this.defineAll()
 		this.publish()
 		const host = String(config.host ?? '').trim()

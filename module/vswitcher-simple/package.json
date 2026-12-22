@@ -7,15 +7,13 @@
 	"license": "MIT",
 	"private": true,
 	"scripts": {
-		"test": "node --experimental-websocket --test"
+		"test": "node --test"
 	},
 	"engines": {
 		"node": ">=22"
 	},
 	"dependencies": {
-		"@companion-module/base": "1.13.6"
-	},
-	"devDependencies": {
+		"@companion-module/base": "1.13.6",
 		"ws": "8.18.0"
 	}
 }

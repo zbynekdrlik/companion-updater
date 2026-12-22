@@ -1,5 +1,6 @@
 'use strict'
 
+const WebSocket = require('ws')
 const { applyChange } = require('./state')
 
 const CONNECT_TIMEOUT_MS = 3000
@@ -14,7 +15,10 @@ const MAX_RETRY_MS = 5000
  * state and hands out the answers to commands.
  *
  * Commands are never queued: without a connection `command` refuses at once,
- * because a cut that arrives seconds late is worse than none.
+ * because a cut that arrives seconds late is worse than none. For the same
+ * reason a connection is always ended with a reset: after a normal close the
+ * kernel would still deliver what a stalled network had held back. The WebSocket
+ * built into Node cannot do that, so this uses `ws`.
  */
 class Link {
 	/**
@@ -41,7 +45,7 @@ class Link {
 		if (this.closed) return
 		let socket
 		try {
-			socket = new WebSocket(this.o.url)
+			socket = new WebSocket(this.o.url, { perMessageDeflate: false })
 		} catch (err) {
 			this.closed = true
 			this.o.onDown(err.message)
@@ -49,20 +53,24 @@ class Link {
 		}
 		this.socket = socket
 		this.watch(this.o.connectTimeoutMs, 'no answer')
-		socket.onopen = () => {
-			if (socket !== this.socket) return
-			this.send({ type: 'hello', client: this.o.client })
-		}
-		socket.onmessage = (event) => {
+		socket.on('upgrade', (response) => {
+			socket.tcp = response.socket
+		})
+		socket.on('open', () => {
+			if (socket === this.socket) this.send({ type: 'hello', client: this.o.client })
+		})
+		socket.on('message', (data) => {
 			if (socket !== this.socket) return
 			this.watch(this.o.silenceMs, 'silent')
-			this.receive(event.data)
-		}
-		// `onclose` follows `onerror`, which carries no reason of its own.
-		socket.onerror = () => {}
-		socket.onclose = () => {
-			if (socket === this.socket) this.down(this.state ? 'the connection ended' : 'no connection')
-		}
+			this.receive(data)
+		})
+		// Stays on after `drop`: ending a connection that is being made raises an error too.
+		socket.on('error', (err) => {
+			if (socket === this.socket) this.down(err.message || err.code)
+		})
+		socket.on('close', () => {
+			if (socket === this.socket) this.down('the connection ended')
+		})
 	}
 
 	close() {
@@ -82,7 +90,10 @@ class Link {
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				this.waiting.delete(id)
-				reject(new Error(`no answer within ${this.o.resultTimeoutMs} ms`))
+				const why = `no answer within ${this.o.resultTimeoutMs} ms`
+				reject(new Error(why))
+				// The command may still be on its way; without the connection it cannot arrive.
+				this.down(`${name}: ${why}`)
 			}, this.o.resultTimeoutMs)
 			this.waiting.set(id, { resolve, reject, timer })
 			this.send({ type: 'command', id, name, args })
@@ -160,7 +171,9 @@ class Link {
 			reject(new Error(why))
 		}
 		this.waiting.clear()
-		if (socket) socket.close()
+		if (!socket) return
+		if (socket.tcp) socket.tcp.resetAndDestroy()
+		else socket.terminate()
 	}
 
 	down(why) {
