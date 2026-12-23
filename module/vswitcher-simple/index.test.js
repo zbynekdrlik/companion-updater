@@ -269,6 +269,17 @@ test('a recording that was only asked for is not shown as one, and the next pres
 	assert.equal(await fb('recording_waiting', { source: 'program' }), false)
 })
 
+test('a recording that is just being closed is dark, so red always means that a press stops it', async () => {
+	await connect()
+	const closing = { active: false, file: 'x.mkv', since: '2026-12-23T07:42:41+01:00' }
+	fake.change({ recording: closing, cameraRecordings: { cam2: closing } })
+	await until(() => inst.state.recording.file)
+	assert.equal(fb('recording'), false)
+	assert.equal(await fb('camera_recording', { camera: 'cam2' }), false)
+	assert.equal(await fb('recording_waiting', { source: 'program' }), false)
+	assert.equal(inst.variables.recording, 'no')
+})
+
 test('free space and missed pictures', async () => {
 	await connect()
 	assert.equal(inst.variables.disk_free_gb, 347)
