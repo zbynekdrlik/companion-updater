@@ -183,6 +183,11 @@ class BkshadingSimpleInstance extends InstanceBase {
 			this.publishRecord()
 			return
 		}
+		if (sum.working === 'stop' && !sum.active) {
+			// An impatient press during a stop must not start everything again.
+			this.log('info', 'Record: nothing sent, the cameras are still stopping')
+			return
+		}
 		if (sum.active && !armed) {
 			this.armedUntil = performance.now() + this.armMs
 			this.log('info', `Record: stop armed, waiting ${this.armMs} ms for the second press`)

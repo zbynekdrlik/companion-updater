@@ -417,6 +417,7 @@ describe("recording on the cameras' cards (#108)", () => {
 	test('an armed stop leaves the key by itself', async () => {
 		await press()
 		clearInterval(instance.pollTimer)
+		clearTimeout(instance.afterPressTimer)
 		instance.armMs = 30
 		await press()
 		assert.equal(instance.variables.record_state, 'armed')
