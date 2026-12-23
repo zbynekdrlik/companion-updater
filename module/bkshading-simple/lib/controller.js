@@ -35,8 +35,6 @@ class ShadingController {
 		this.cameras = new Map()
 		this.order = []
 		this.serviceVersion = null
-		/** when the poll behind `cameras` was sent */
-		this.takenAt = 0
 		this.selected = null
 		/** id -> promise chain of that camera's writes */
 		this.chains = new Map()
@@ -69,8 +67,7 @@ class ShadingController {
 			const own = this.cameras.get(cam.id)
 			const stale = (this.busy.get(cam.id) || 0) > 0 || (this.lastWriteDone.get(cam.id) ?? -Infinity) >= pollStartedAt
 			if (stale && own && own.reachable && own.state && !(cam.reachable && cam.state)) {
-				// The recording is the service's own knowledge, not the busy relay's.
-				next.set(cam.id, { ...own, record: cam.record })
+				next.set(cam.id, own)
 			} else if (stale && own && own.state && cam.state) {
 				const heldView = (this.readBackSent.get(cam.id) ?? -Infinity) > pollStartedAt
 				const notApplied = heldView ? own.state.notApplied : cam.state.notApplied
@@ -81,7 +78,6 @@ class ShadingController {
 		}
 		this.cameras = next
 		this.order = [...next.keys()]
-		this.takenAt = pollStartedAt
 	}
 
 	/** Forget the camera list (the service is not reachable). The selection is kept. */
