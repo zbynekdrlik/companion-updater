@@ -57,19 +57,6 @@ function answer(state, req, res, body, snapshot) {
 		res.writeHead(200, { 'Content-Type': 'application/json' })
 		return res.end(snapshot)
 	}
-	const rec = req.url.match(/^\/api\/record\/(start|stop)$/)
-	if (rec && req.method === 'POST') {
-		// Like the service: a stop without confirm does nothing, a start carries no body here.
-		if (rec[1] === 'stop' && (!body || JSON.parse(body).confirm !== true)) return json(res, 200, { error: 'confirm' })
-		state.records = [...(state.records || []), [rec[1], body]]
-		if (state.recordAnswer) return json(res, 200, state.recordAnswer)
-		const on = rec[1] === 'start'
-		for (const cam of state.cameras) {
-			cam.record = { ...idleRecord(), wanted: on, expected: on, elapsedSeconds: on ? 0 : null }
-			if (cam.state) cam.state.recording = { state: on ? 'recording' : 'idle', card: null, noCard: false }
-		}
-		return json(res, 200, { press: rec[1], ok: true, cameras: state.cameras.map((c) => ({ id: c.id, ok: true })) })
-	}
 	const m = req.url.match(/^\/api\/cameras\/([^/]+)\/params$/)
 	if (m && req.method === 'PUT') {
 		const id = decodeURIComponent(m[1])
@@ -114,11 +101,6 @@ function answer(state, req, res, body, snapshot) {
 	}
 	res.writeHead(404)
 	res.end()
-}
-
-/** `cameras[].record` of a camera nobody asked to record (read live on strih-snv, 0.2.48, 2026-12-23). */
-function idleRecord() {
-	return { wanted: false, expected: false, working: null, elapsedSeconds: null, atLeast: false, alarm: null }
 }
 
 function stopFakeBkshading(server) {
@@ -189,4 +171,4 @@ function unreachableCam(id) {
 	return { id, label: `Cam ${id.replace(/\D/g, '')}`, transport: 'cambox-relay', reachable: false, state: null }
 }
 
-module.exports = { idleRecord, FINE_STEP_AV, startFakeBkshading, stopFakeBkshading, ppCam6, offlineCam, unreachableCam }
+module.exports = { FINE_STEP_AV, startFakeBkshading, stopFakeBkshading, ppCam6, offlineCam, unreachableCam }
