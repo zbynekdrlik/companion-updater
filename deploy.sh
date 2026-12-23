@@ -153,7 +153,7 @@ elif [ -z "${PUBLIC_HOSTS}" ]; then
   echo "ERROR: ${COMPANION_HOST} is '${RIG}', which has no web hostname (add it to TUNNELS / RIG_TUNNEL in host/cloudflare_companion.py, or set COMPANION_TUNNEL=skip)"
   exit 1
 elif ! remote "sudo test -f /etc/cloudflared-companion.env"; then
-  echo "ERROR: no tunnel token on ${RIG}. Run on dev1:"
+  echo "ERROR: no tunnel token on ${RIG}. Ask airuleset, which holds the Cloudflare key (ticket in zbynekdrlik/airuleset), to run:"
   echo "  COMPANION_ALERT_EMAILS=<alert e-mail> host/cloudflare_companion.py install-token ${COMPANION_HOST}"
   echo "  (or deploy without web access: COMPANION_TUNNEL=skip)"
   exit 1

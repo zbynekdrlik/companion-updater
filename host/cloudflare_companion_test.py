@@ -837,6 +837,12 @@ class Main(unittest.TestCase):
                         self.assertEqual(cfc.main(["x", *args]), 2, "bad arguments print the usage")
                     self.assertIn("Usage:", err.getvalue())
 
+    def test_without_a_key_it_says_who_has_it(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CF_TOKEN_FILE", None)
+            with self.assertRaisesRegex(cfc.CloudflareError, "zbynekdrlik/airuleset"):
+                cfc.main(["x", "status"])
+
     def test_a_missing_token_file_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"CF_TOKEN_FILE": "/nonexistent/companion-test-token"}):
             with self.assertRaises(cfc.CloudflareError) as ctx:

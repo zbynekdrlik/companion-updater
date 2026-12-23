@@ -126,6 +126,8 @@ Companion itself has `trustedProxies: loopback` in `/etc/companion/config.yaml`.
 
 **Never run `cloudflared service install <token>` for companion.** It rewrites `cloudflared.service`, which on these rigs belongs to the presenter project's tunnel. That command is how the companion tunnels went down unnoticed before. Companion runs its own unit, `cloudflared-companion.service`.
 
+These commands need a Cloudflare API key in `CF_TOKEN_FILE`. This project has none (owner, 2026-12-23): airuleset holds it, so ask for a new address, login or alert with a ticket in `zbynekdrlik/airuleset`. `deploy.sh` needs no key.
+
 ```bash
 # Cloudflare side (Access apps, tunnel ingress, DNS, the tunnel-health e-mail): as code, idempotent
 # COMPANION_ALERT_EMAILS = who gets the tunnel outage e-mail (who may log in is "basic")
@@ -178,7 +180,7 @@ sudo journalctl -u companion --no-pager -n 100
 
 ### Cloudflare tunnel not working
 ```bash
-# From dev1: tunnel health as Cloudflare sees it
+# Tunnel health as Cloudflare sees it (needs the Cloudflare key: ask airuleset)
 host/cloudflare_companion.py status
 # Anonymous request must get the Access login (302 to newlevelchurch.cloudflareaccess.com)
 curl -sI https://companion-snv.newlevel.media | head -3
