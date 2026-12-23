@@ -4,10 +4,17 @@ const { InstanceBase, InstanceStatus, Regex, combineRgb, runEntrypoint } = requi
 const { BkshadingClient } = require('./lib/client')
 const { ShadingController } = require('./lib/controller')
 const { PARAMS, displayValues } = require('./lib/steps')
+const record = require('./lib/record')
 
 /** bkshading's own pump refreshes every ~2 s; polling faster shows nothing new. */
 const POLL_INTERVAL_MS = 2000
 const DEFAULT_PORT = 8770
+/** How long the first stop press waits for the second one. */
+const ARM_MS = 4000
+/** How long a press that failed on a camera stays on the key; a lasting trouble then shows as the service's alarm. */
+const FAILED_MS = 15000
+/** The service shows "working" right after a press; do not wait for the next poll. */
+const AFTER_PRESS_MS = 300
 
 const PARAM_LABELS = { iso: 'ISO', aperture: 'Clona (aperture)', kelvin: 'WB (Kelvin)', tint: 'Tint' }
 const VALUE_KEYS = ['iso', 'fnumber', 'kelvin', 'tint']
@@ -33,6 +40,10 @@ class BkshadingSimpleInstance extends InstanceBase {
 		this.pollRun = null
 		this.pollTimeoutMs = undefined // library defaults (tests shorten them)
 		this.writeTimeoutMs = undefined
+		this.recordTimeoutMs = undefined
+		this.armMs = ARM_MS
+		this.failedMs = FAILED_MS
+		this.resetRecord()
 		this.pollFailures = 0
 		this.lastHealth = null
 		this.knownIds = ''
@@ -107,6 +118,7 @@ class BkshadingSimpleInstance extends InstanceBase {
 			baseUrl: `http://${host}:${this.config.port || DEFAULT_PORT}`,
 			pollTimeoutMs: this.pollTimeoutMs,
 			writeTimeoutMs: this.writeTimeoutMs,
+			recordTimeoutMs: this.recordTimeoutMs,
 		})
 		this.controller = new ShadingController({ client: this.client })
 		this.controller.select(this.selected)
@@ -115,11 +127,97 @@ class BkshadingSimpleInstance extends InstanceBase {
 		this.updateStatus(InstanceStatus.Connecting)
 		this.poll()
 		this.pollTimer = setInterval(() => this.poll(), POLL_INTERVAL_MS)
+		// The time on the record key runs, and an old arm or failure leaves it, between two polls.
+		this.recordTimer = setInterval(() => this.publishRecord(), 1000)
 	}
 
 	stop() {
 		if (this.pollTimer) clearInterval(this.pollTimer)
 		this.pollTimer = null
+		if (this.recordTimer) clearInterval(this.recordTimer)
+		this.recordTimer = null
+		clearTimeout(this.afterPressTimer)
+		this.resetRecord()
+	}
+
+	/** Forget an armed stop and a failed press. */
+	resetRecord() {
+		this.armedUntil = -Infinity
+		this.failed = []
+		this.failedUntil = -Infinity
+	}
+
+	recordSummary() {
+		return record.summary(this.controller ? [...this.controller.cameras.values()] : [])
+	}
+
+	recordView() {
+		const now = performance.now()
+		return record.keyView(this.recordSummary(), {
+			armed: now < this.armedUntil,
+			failed: now < this.failedUntil ? this.failed : [],
+			age: this.controller ? (now - this.controller.takenAt) / 1000 : 0,
+		})
+	}
+
+	publishRecord() {
+		const view = this.recordView()
+		if (view.state === this.recordShown?.state && view.text === this.recordShown?.text) return
+		this.recordShown = view
+		this.setVariableValues({ record_text: view.text, record_state: view.state })
+		this.checkFeedbacks('record_state')
+	}
+
+	/** The one record key: start, or a stop that needs a second press. */
+	async recordAction() {
+		const sum = this.recordSummary()
+		if (!sum.known) {
+			const why = !this.controller?.order.length ? 'bkshading is not reachable' : `bkshading ${this.controller.serviceVersion} does not serve recording (needs 0.2.48)`
+			this.log('error', `Record: nothing sent, ${why}`)
+			return
+		}
+		const armed = performance.now() < this.armedUntil
+		if (armed && !sum.active) {
+			this.resetRecord()
+			this.log('info', 'Record stop: nothing sent, already stopped')
+			this.publishRecord()
+			return
+		}
+		if (sum.working === 'stop' && !sum.active) {
+			// An impatient press during a stop must not start everything again.
+			this.log('info', 'Record: nothing sent, the cameras are still stopping')
+			return
+		}
+		if (sum.active && !armed) {
+			this.armedUntil = performance.now() + this.armMs
+			this.log('info', `Record: stop armed, waiting ${this.armMs} ms for the second press`)
+			this.publishRecord()
+			return
+		}
+		const press = sum.active ? 'stop' : 'start'
+		this.resetRecord()
+		this.publishRecord()
+		const client = this.client
+		const started = performance.now()
+		this.log('info', `Record ${press}: sent for all cameras`)
+		clearTimeout(this.afterPressTimer)
+		this.afterPressTimer = setTimeout(() => this.poll(), AFTER_PRESS_MS)
+		let failed
+		try {
+			const answer = await client.record(press)
+			failed = record.failures(answer, [...(this.controller?.cameras.values() ?? [])])
+			const ms = Math.round(performance.now() - started)
+			const each = (answer.cameras ?? []).map((c) => `${c.id} ${c.ok ? 'ok' : (c.refusal ?? 'failed')}${c.cameraStatus ? ` (${c.cameraStatus})` : ''}`).join(', ')
+			this.log(failed.length ? 'error' : 'info', `Record ${press}: ${failed.length ? 'failed' : 'done'} (${answer.error ?? (each || 'no camera')}; ${ms} ms)`)
+		} catch (err) {
+			failed = [{ name: '', why: 'silent' }]
+			this.log('error', `Record ${press} failed: ${err.message}`)
+		}
+		if (client !== this.client) return
+		this.failed = failed
+		this.failedUntil = failed.length ? performance.now() + this.failedMs : -Infinity
+		this.publishRecord()
+		await this.poll()
 	}
 
 	/** One GET /api/cameras; never throws. A poll already running for the same client is shared. */
@@ -191,6 +289,8 @@ class BkshadingSimpleInstance extends InstanceBase {
 			{ variableId: 'kelvin', name: 'Selected camera white balance' },
 			{ variableId: 'tint', name: 'Selected camera tint' },
 			{ variableId: 'service_version', name: 'bkshading service version' },
+			{ variableId: 'record_text', name: 'Recording on the cards: text for the key' },
+			{ variableId: 'record_state', name: `Recording on the cards: ${record.STATES.map((s) => s.id).join(' / ')}` },
 		]
 		for (const id of ids) {
 			const v = varId(id)
@@ -226,6 +326,9 @@ class BkshadingSimpleInstance extends InstanceBase {
 			values[`${v}_online`] = c.online
 			for (const k of VALUE_KEYS) values[`${v}_${k}`] = c[k]
 		}
+		this.recordShown = this.recordView()
+		values.record_text = this.recordShown.text
+		values.record_state = this.recordShown.state
 		this.setVariableValues(values)
 		this.checkFeedbacks()
 	}
@@ -369,6 +472,12 @@ class BkshadingSimpleInstance extends InstanceBase {
 				],
 				callback: (action, context) => this.stepAction(action.options, context),
 			},
+			record_toggle: {
+				name: "Record on the cameras' cards (start / stop)",
+				description: 'Starts every camera. While any camera records or should record, it stops them all, on a second press within 4 seconds.',
+				options: [],
+				callback: () => this.recordAction(),
+			},
 		}
 	}
 
@@ -381,6 +490,13 @@ class BkshadingSimpleInstance extends InstanceBase {
 			useVariables: true,
 		}
 		return {
+			record_state: {
+				type: 'boolean',
+				name: "Recording on the cameras' cards",
+				defaultStyle: { bgcolor: combineRgb(200, 0, 0), color: combineRgb(255, 255, 255) },
+				options: [{ type: 'dropdown', id: 'state', label: 'State', default: 'recording', choices: record.STATES }],
+				callback: (feedback) => this.recordView().state === feedback.options.state,
+			},
 			camera_online: {
 				type: 'boolean',
 				name: 'Camera online',

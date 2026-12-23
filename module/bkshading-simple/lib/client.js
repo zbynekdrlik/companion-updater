@@ -8,6 +8,7 @@
  * The service forwards a PUT to the camera's relay and answers 502 with the
  * relay's error text when the relay or camera cannot take it, 404 for an
  * unknown camera id.
+ *   POST /api/record/start|stop    -> { press, ok, cameras: [{ id, ok, refusal? }] } or { error }
  */
 
 /**
@@ -21,6 +22,8 @@
  */
 const POLL_TIMEOUT_MS = 3000
 const WRITE_TIMEOUT_MS = 12000
+/** A record press is answered when the last camera is done: up to 20 s, twice that after an opposite press. */
+const RECORD_TIMEOUT_MS = 45000
 
 class BkshadingError extends Error {
 	constructor(message) {
@@ -41,12 +44,14 @@ class BkshadingClient {
 	 * @param {string} opts.baseUrl e.g. http://strih.lan:8770
 	 * @param {number} [opts.pollTimeoutMs]
 	 * @param {number} [opts.writeTimeoutMs]
+	 * @param {number} [opts.recordTimeoutMs]
 	 * @param {typeof fetch} [opts.fetchImpl]
 	 */
-	constructor({ baseUrl, pollTimeoutMs = POLL_TIMEOUT_MS, writeTimeoutMs = WRITE_TIMEOUT_MS, fetchImpl = globalThis.fetch }) {
+	constructor({ baseUrl, pollTimeoutMs = POLL_TIMEOUT_MS, writeTimeoutMs = WRITE_TIMEOUT_MS, recordTimeoutMs = RECORD_TIMEOUT_MS, fetchImpl = globalThis.fetch }) {
 		this.baseUrl = baseUrl.replace(/\/+$/, '')
 		this.pollTimeoutMs = pollTimeoutMs
 		this.writeTimeoutMs = writeTimeoutMs
+		this.recordTimeoutMs = recordTimeoutMs
 		this.fetch = fetchImpl
 	}
 
@@ -94,6 +99,11 @@ class BkshadingClient {
 	async setParams(id, patch) {
 		return this.request('PUT', `/api/cameras/${encodeURIComponent(id)}/params`, patch, this.writeTimeoutMs)
 	}
+
+	/** Start ('start') or stop ('stop') the recording on the cards of every camera. */
+	async record(press) {
+		return this.request('POST', `/api/record/${press}`, press === 'stop' ? { confirm: true } : undefined, this.recordTimeoutMs)
+	}
 }
 
-module.exports = { BkshadingClient, BkshadingError, POLL_TIMEOUT_MS, WRITE_TIMEOUT_MS }
+module.exports = { BkshadingClient, BkshadingError, POLL_TIMEOUT_MS, WRITE_TIMEOUT_MS, RECORD_TIMEOUT_MS }
