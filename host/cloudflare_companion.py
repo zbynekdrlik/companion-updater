@@ -42,8 +42,10 @@ Usage:
       # Never printed. SSH: $COMPANION_USER (default newlevel), key $COMPANION_SSH_KEY (default ~/.ssh/companion_rigs_ed25519).
 
 Environment:
-  CF_TOKEN_FILE            API token file (default: the cloudflare-newlevel-full key file
-                           in ~/.secrets); never printed
+  CF_TOKEN_FILE            API token file, needed by every command but `hosts`; never
+                           printed. This project has no such key (owner 2026-12-23):
+                           airuleset holds it and makes the changes, ask with a
+                           ticket in zbynekdrlik/airuleset.
   COMPANION_ALERT_EMAILS   comma-separated e-mails the tunnel outage alert goes to (kept
                            out of this public repo); plan, apply and install-token need it,
                            because the alert is part of the desired state. Who may log in
@@ -416,7 +418,12 @@ class Cloudflare:
 
 
 def read_token():
-    path = os.environ.get("CF_TOKEN_FILE", os.path.expanduser("~/.secrets/cloudflare-newlevel-full"))
+    path = os.environ.get("CF_TOKEN_FILE")
+    if not path:
+        raise CloudflareError(
+            "CF_TOKEN_FILE is not set. This project has no Cloudflare key; airuleset makes these changes, "
+            "ask with a ticket in zbynekdrlik/airuleset"
+        )
     try:
         with open(path) as f:
             token = "".join(f.read().split())
