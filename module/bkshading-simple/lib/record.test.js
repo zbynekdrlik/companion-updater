@@ -25,9 +25,9 @@ test('a press is a stop when any camera records or should', () => {
 })
 
 test('the longest recording gives the time, and it runs between polls', () => {
-	const cams = [cam(1, { expected: true, elapsedSeconds: 10 }), cam(2, { expected: true, elapsedSeconds: 3700, atLeast: true })]
+	const cams = [cam(1, { expected: true, elapsedSeconds: 10 }, 'recording'), cam(2, { expected: true, elapsedSeconds: 3700, atLeast: true }, 'recording')]
 	assert.deepEqual(view(cams, { age: 1.5 }), { state: 'recording', text: 'KARTY\n1:01:41+' })
-	assert.equal(view([cam(1, {}, 'recording')]).text, 'KARTY\nREC')
+	assert.equal(view([cam(1, {}, 'recording')]).text, 'KARTY\nNAHRÁVA')
 	assert.equal(clock(59.9), '0:00:59')
 })
 
@@ -46,6 +46,21 @@ test('armed comes first, then working, then a failed press, then the alarm', () 
 	assert.equal(view([cam(1, { working: 'start' })]).text, 'KARTY\nštart...')
 	// The stop came from elsewhere meanwhile: nothing is left to confirm.
 	assert.equal(view([cam(1)], { armed: true }).state, 'idle')
+})
+
+test('recording is shown only when a camera says so', () => {
+	assert.deepEqual(view([cam(1, { wanted: true })]), { state: 'unknown', text: 'KARTY\n?' })
+	assert.notEqual(view([cam(1)]).text, view([cam(1, {}, 'recording')]).text)
+})
+
+test('a camera at work does not hide the alarm of another one', () => {
+	assert.equal(view([cam(1, { wanted: true, working: 'start' }), cam(2, { wanted: true, alarm: 'not-recording' })]).text, 'Cam 2\nnenahráva')
+})
+
+test('a camera that did not follow is told apart for a start and a stop', () => {
+	const text = (press) => view([cam(1)], { failed: failures({ press, ok: false, cameras: [{ id: 'cam1', ok: false, refusal: 'camera-did-not-follow' }] }, [cam(1)]) }).text
+	assert.equal(text('start'), 'Cam 1\nnezačala')
+	assert.equal(text('stop'), 'Cam 1\nnezastavila')
 })
 
 test('only real refusals are failures', () => {

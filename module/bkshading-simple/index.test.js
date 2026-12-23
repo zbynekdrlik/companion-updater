@@ -404,4 +404,59 @@ describe("recording on the cameras' cards (#108)", () => {
 		assert.equal(shows('alarm'), true)
 		assert.equal(logged('error', 'Record start failed'), 1)
 	})
+
+	test('a press while everything is being stopped never starts', async () => {
+		state.cameras[0].record.working = 'stop'
+		await instance.poll()
+		assert.equal(shows('working'), true)
+		await press()
+		assert.equal(state.records, undefined)
+		assert.equal(logged('info', 'still stopping'), 1)
+	})
+
+	test('an armed stop leaves the key by itself', async () => {
+		await press()
+		clearInterval(instance.pollTimer)
+		instance.armMs = 30
+		await press()
+		assert.equal(instance.variables.record_state, 'armed')
+		await new Promise((r) => setTimeout(r, 1200))
+		assert.equal(instance.variables.record_state, 'recording')
+	})
+
+	test('the service says "working" on the key long before the answer', async () => {
+		clearInterval(instance.pollTimer)
+		state.delayMs = (method) => (method === 'POST' ? 900 : 0)
+		state.cameras[0].record.working = 'start'
+		const pressed = press()
+		await new Promise((r) => setTimeout(r, 600))
+		assert.equal(instance.variables.record_state, 'working')
+		await pressed
+	})
+
+	test('the time counts from the poll that brought it', async () => {
+		await press()
+		instance.controller.takenAt = performance.now() - 5000
+		assert.match(instance.recordView().text, /0:00:05$/)
+		await instance.poll()
+		assert.match(instance.recordView().text, /0:00:00$/)
+	})
+
+	test('an answer from before a settings change is not shown', async () => {
+		state.recordAnswer = { press: 'start', ok: false, cameras: [{ id: 'cam6', ok: false, refusal: 'no-card' }] }
+		state.delayMs = (method) => (method === 'POST' ? 100 : 0)
+		const pressed = press()
+		await instance.configUpdated({ host: '127.0.0.1', port: server.address().port, defaultCamera: 'cam6' })
+		await instance.poll()
+		await pressed
+		assert.equal(shows('idle'), true)
+	})
+
+	test('a relay busy with a step does not freeze the record state', async () => {
+		const c = instance.controller
+		c.busy.set('cam6', 1)
+		c.applyAggregate({ version: 'x', cameras: [{ id: 'cam6', reachable: false, state: null, record: { ...idleRecord(), wanted: true, alarm: 'silent' } }] }, performance.now())
+		assert.equal(c.camera('cam6').reachable, true)
+		assert.equal(shows('alarm'), true)
+	})
 })
