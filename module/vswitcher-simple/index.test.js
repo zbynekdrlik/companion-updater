@@ -214,6 +214,7 @@ test('a camera alone, NDI and false colour: commands, lights and texts', async (
 	assert.equal(await fb('ndi_on', { output: 'preview' }), true)
 	assert.equal(await fb('ndi_lost', { output: 'preview' }), false)
 	await press('ndi', { output: 'program', on: 'off' })
+	await press('ndi', { output: 'preview', on: 'on' })
 	assert.equal(await fb('ndi_on', { output: '2ME PGM' }), false)
 
 	const beside = { view: 'shading', area: 1, field: 0 }
@@ -230,12 +231,18 @@ test('a camera alone, NDI and false colour: commands, lights and texts', async (
 		['camera-recording', { source: 'cam2', active: false }],
 		['ndi', { output: 'preview', on: 'toggle' }],
 		['ndi', { output: 'program', on: false }],
+		['ndi', { output: 'preview', on: true }],
 		['false-color', { ...beside, falseColor: 'next' }],
 		['false-color', { ...beside, falseColor: 'off' }],
 	])
 	fake.change({ ndi: { program: { name: '2ME PGM', on: true, signal: 'lost', receivers: 0 } } })
 	await until(() => !inst.state.ndi.preview)
 	assert.equal(await fb('ndi_lost', { output: 'program' }), true)
+	// `off` on an output that is on: the mixer knows nothing of it, so it is no good sign.
+	fake.change({ ndi: { program: { name: '2ME PGM', on: true, signal: 'off' }, crew: { name: 'interkom', on: false, signal: 'lost' } } })
+	await until(() => inst.state.ndi.crew)
+	assert.equal(await fb('ndi_lost', { output: 'program' }), true)
+	assert.equal(await fb('ndi_lost', { output: 'crew' }), false)
 	assert.equal(await fb('ndi_on', { output: 'preview' }), false)
 })
 
@@ -405,6 +412,10 @@ test('lists and presets follow the sources of the mixer', async () => {
 	fake.change({ ndi: { ...fake.state.ndi, crew: { name: 'interkom', on: false, signal: 'off', receivers: 0 } } })
 	await until(() => inst.presets.ndi_crew)
 	assert.equal(inst.actions.ndi.options[0].choices.length, 3)
+	assert.deepEqual(inst.presets.ndi_crew.feedbacks.map((f) => [f.feedbackId, f.options]), [['ndi_on', { output: 'crew' }], ['ndi_lost', { output: 'crew' }]])
+	assert.deepEqual(inst.presets.false_color.steps[0].down[0].options, { view: 'shading', area: 1, field: 0, falseColor: 'next' })
+	fake.change({ views: { ...fake.state.views, multiview: { areas: [] } } })
+	await until(() => inst.actions.false_color.options[0].choices.length === 3)
 	assert.equal(inst.actions.preview.options[0].choices.length, 6)
 })
 

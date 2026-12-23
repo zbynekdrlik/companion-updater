@@ -319,9 +319,9 @@ class VswitcherInstance extends InstanceBase {
 				return vs.recordingWanted(this.state, id) && !vs.isRecording(this.state, id)
 			}),
 			ndi_on: boolean('NDI output is on', GREEN, [this.ndiOption()], async (f, c) => Boolean((await ndi(f, c))?.on)),
-			ndi_lost: boolean('NDI output is on, but does not go out', ORANGE, [this.ndiOption()], async (f, c) => {
+			ndi_lost: boolean('NDI output is on, but is not known to go out', ORANGE, [this.ndiOption()], async (f, c) => {
 				const output = await ndi(f, c)
-				return Boolean(output?.on) && output.signal === 'lost'
+				return Boolean(output?.on) && output.signal !== 'ok'
 			}),
 			false_color: boolean('Field is shown in false colour', combineRgb(128, 128, 255), this.fieldOptions(), (f) => !['', 'off'].includes(vs.falseColor(this.state, f.options.view, Number(f.options.area), Number(f.options.field)))),
 			disk_below: boolean('Less space for recordings than', ORANGE, [{ type: 'number', id: 'gb', label: 'GB', default: 50, min: 1, max: 100000 }], (f) => vs.freeGb(this.state) < Number(f.options.gb)),
