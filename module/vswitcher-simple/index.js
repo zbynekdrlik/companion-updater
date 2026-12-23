@@ -10,6 +10,7 @@ const DEFAULT_PORT = 8780
 const WHITE = combineRgb(255, 255, 255)
 const RED = combineRgb(200, 0, 0)
 const GREEN = combineRgb(0, 200, 0)
+const ORANGE = combineRgb(200, 120, 0)
 
 const LAYERS = [
 	{ id: 'presenter', label: 'Presenter' },
@@ -19,6 +20,13 @@ const KINDS = [
 	{ id: 'cut', label: 'Cut' },
 	{ id: 'fade', label: 'Fade' },
 ]
+const FALSE_COLORS = [
+	{ id: 'off', label: 'Off' },
+	{ id: 'red-video', label: 'RED Video' },
+	{ id: 'arri', label: 'ARRI' },
+	{ id: 'spectrum', label: 'Spectrum' },
+]
+const PROGRAM = { id: 'program', label: 'Program' }
 const SWITCH = [
 	{ id: 'on', label: 'On' },
 	{ id: 'off', label: 'Off' },
@@ -101,7 +109,7 @@ class VswitcherInstance extends InstanceBase {
 			this.updateStatus(InstanceStatus.Ok)
 			this.log('info', `Connected to vswitcher ${state.version} on ${state.box} at ${at}: program ${state.program}, preview ${state.preview}`)
 		}
-		const key = JSON.stringify(vs.sourceList(state).map((s) => [s.id, s.name, s.kind]))
+		const key = JSON.stringify([vs.sourceList(state).map((s) => [s.id, s.name, s.kind]), vs.ndiOutputs(state).map((o) => [o.id, o.name]), Object.keys(state.views ?? {})])
 		if (key !== this.sourcesKey) {
 			this.sourcesKey = key
 			this.defineAll()
@@ -110,7 +118,7 @@ class VswitcherInstance extends InstanceBase {
 	}
 
 	onAlive() {
-		if (this.state?.recording?.active) this.setVariableValues({ recording_time: vs.recordingTime(this.state, Date.now()) })
+		if (vs.isRecording(this.state, 'program')) this.setVariableValues({ recording_time: vs.recordingTime(this.state, Date.now()) })
 	}
 
 	/** Called for every failed try; the journal gets one line per outage. */
@@ -131,7 +139,7 @@ class VswitcherInstance extends InstanceBase {
 	defineAll() {
 		this.setActionDefinitions(this.actionDefinitions())
 		this.setFeedbackDefinitions(this.feedbackDefinitions())
-		this.setPresetDefinitions(presets(vs.sourceList(this.state), { WHITE, RED, GREEN, BLACK: combineRgb(0, 0, 0) }))
+		this.setPresetDefinitions(presets(vs.sourceList(this.state), vs.ndiOutputs(this.state), { WHITE, RED, GREEN, ORANGE, BLACK: combineRgb(0, 0, 0) }))
 	}
 
 	/** Send one command. Never throws; says in the log what the mixer answered. */
@@ -161,6 +169,22 @@ class VswitcherInstance extends InstanceBase {
 	sourceOption(id = 'source', label = 'Source (pick, or type its id or name)', kinds, extra = []) {
 		const choices = [...vs.choices(this.state, kinds), ...extra]
 		return { type: 'dropdown', id, label, default: choices[0]?.id ?? 'cam1', choices, allowCustom: true }
+	}
+
+	ndiOption() {
+		const choices = vs.ndiOutputs(this.state).map((o) => ({ id: o.id, label: `${o.name} (${o.id})` }))
+		return { type: 'dropdown', id: 'output', label: 'Output (pick, or type its id or name)', default: choices[0]?.id ?? 'program', choices, allowCustom: true }
+	}
+
+	/** Which field of which picture; the numbers count from 0, as in the layout. */
+	fieldOptions() {
+		const choices = Object.keys(this.state?.views ?? {}).map((id) => ({ id, label: id }))
+		const number = (id, label, value) => ({ type: 'number', id, label, default: value, min: 0, max: 99 })
+		return [
+			{ type: 'dropdown', id: 'view', label: 'Picture', default: 'shading', choices, allowCustom: true },
+			number('area', 'Area (from 0; 1 in shading = beside Grading)', 1),
+			number('field', 'Field in the area (from 0)', 0),
+		]
 	}
 
 	msOption(id, label) {
@@ -223,7 +247,7 @@ class VswitcherInstance extends InstanceBase {
 			},
 			grading: {
 				name: 'Grading: choose the picture for shading',
-				options: [this.sourceOption('source', 'Camera or program', ['camera'], [{ id: 'program', label: 'Program' }])],
+				options: [this.sourceOption('source', 'Camera or program', ['camera'], [PROGRAM])],
 				callback: async (a, c) => this.run('grading', { source: await source(c, a.options.source) }),
 			},
 			crew: {
@@ -234,7 +258,31 @@ class VswitcherInstance extends InstanceBase {
 			recording: {
 				name: 'Recording',
 				options: [switchOption('Recording')],
-				callback: async (a) => this.run('recording', { active: this.wanted(a.options.on, Boolean(this.state?.recording?.active)) }),
+				callback: async (a) => this.run('recording', { active: this.wanted(a.options.on, vs.recordingWanted(this.state, 'program')) }),
+			},
+			camera_recording: {
+				name: 'Recording of a camera alone (without CG)',
+				options: [this.sourceOption('camera', 'Camera', ['camera']), switchOption('Recording')],
+				callback: async (a, c) => {
+					const id = await source(c, a.options.camera)
+					await this.run('camera-recording', { source: id, active: this.wanted(a.options.on, vs.recordingWanted(this.state, id)) })
+				},
+			},
+			ndi: {
+				name: 'NDI output',
+				options: [this.ndiOption(), switchOption('Output')],
+				callback: async (a, c) => {
+					const output = vs.resolveNdi(await text(c, a.options.output), this.state)
+					await this.run('ndi', { output, on: a.options.on === 'toggle' ? 'toggle' : a.options.on === 'on' })
+				},
+			},
+			false_color: {
+				name: 'False colour of a field (shading picture)',
+				options: [...this.fieldOptions(), { type: 'dropdown', id: 'falseColor', label: 'False colour', default: 'next', choices: [{ id: 'next', label: 'Next one' }, ...FALSE_COLORS] }],
+				callback: async (a) => {
+					const { view, area, field, falseColor } = a.options
+					await this.run('false-color', { view, area: Number(area), field: Number(field), falseColor })
+				},
 			},
 			reload: {
 				name: 'Web page: load again',
@@ -249,6 +297,7 @@ class VswitcherInstance extends InstanceBase {
 			if (!this.state || id === undefined) return false
 			return vs.resolveSource(await c.parseVariablesInString(String(value ?? '')), this.state) === id
 		}
+		const ndi = async (f, c) => this.state?.ndi?.[vs.resolveNdi(await c.parseVariablesInString(String(f.options.output ?? '')), this.state)]
 		const style = (bgcolor) => ({ bgcolor, color: WHITE })
 		const boolean = (name, bgcolor, options, callback) => ({ type: 'boolean', name, defaultStyle: style(bgcolor), options, callback })
 		return {
@@ -261,15 +310,27 @@ class VswitcherInstance extends InstanceBase {
 			transition: boolean('A fade is running', GREEN, [], () => Boolean(this.state?.transition?.active)),
 			cg_on: boolean('CG layer is on', RED, [{ type: 'dropdown', id: 'layer', label: 'Layer', default: 'presenter', choices: LAYERS }], (f) => vs.cgOn(this.state, f.options.layer)),
 			moderatori_camera: boolean('Camera is in Moderatori', combineRgb(0, 90, 200), [this.sourceOption('camera', 'Camera', ['camera'])], async (f, c) => is(c, f.options.camera, this.state?.moderatori?.camera)),
-			grading_source: boolean('Picture is chosen for shading', combineRgb(128, 128, 255), [this.sourceOption('source', 'Camera or program', ['camera'], [{ id: 'program', label: 'Program' }])], async (f, c) => is(c, f.options.source, this.state?.grading?.source)),
+			grading_source: boolean('Picture is chosen for shading', combineRgb(128, 128, 255), [this.sourceOption('source', 'Camera or program', ['camera'], [PROGRAM])], async (f, c) => is(c, f.options.source, this.state?.grading?.source)),
 			crew_cam4: boolean('Cameramen see camera 4', GREEN, [], () => Boolean(this.state?.crew?.cam4)),
-			recording: boolean('Recording', RED, [], () => Boolean(this.state?.recording?.active)),
-			no_signal: boolean('Source has no good picture', combineRgb(200, 120, 0), [this.sourceOption()], async (f, c) => {
+			recording: boolean('Program is really being recorded', RED, [], () => vs.isRecording(this.state, 'program')),
+			camera_recording: boolean('Camera alone is really being recorded', RED, [this.sourceOption('camera', 'Camera', ['camera'])], async (f, c) => vs.isRecording(this.state, vs.resolveSource(await c.parseVariablesInString(String(f.options.camera ?? '')), this.state))),
+			recording_waiting: boolean('Recording was asked for, but nothing is written', ORANGE, [this.sourceOption('source', 'Program or camera', ['camera'], [PROGRAM])], async (f, c) => {
+				const id = vs.resolveSource(await c.parseVariablesInString(String(f.options.source ?? '')), this.state)
+				return vs.recordingWanted(this.state, id) && !vs.isRecording(this.state, id)
+			}),
+			ndi_on: boolean('NDI output is on', GREEN, [this.ndiOption()], async (f, c) => Boolean((await ndi(f, c))?.on)),
+			ndi_lost: boolean('NDI output is on, but does not go out', ORANGE, [this.ndiOption()], async (f, c) => {
+				const output = await ndi(f, c)
+				return Boolean(output?.on) && output.signal === 'lost'
+			}),
+			false_color: boolean('Field is shown in false colour', combineRgb(128, 128, 255), this.fieldOptions(), (f) => !['', 'off'].includes(vs.falseColor(this.state, f.options.view, Number(f.options.area), Number(f.options.field)))),
+			disk_below: boolean('Less space for recordings than', ORANGE, [{ type: 'number', id: 'gb', label: 'GB', default: 50, min: 1, max: 100000 }], (f) => vs.freeGb(this.state) < Number(f.options.gb)),
+			no_signal: boolean('Source has no good picture', ORANGE, [this.sourceOption()], async (f, c) => {
 				const id = vs.resolveSource(await c.parseVariablesInString(String(f.options.source ?? '')), this.state)
 				const hit = vs.sourceList(this.state).find((s) => s.id === id)
 				return Boolean(hit) && hit.signal !== 'ok'
 			}),
-			alert: boolean('The mixer has an alert', combineRgb(200, 120, 0), [], () => (this.state?.alerts ?? []).length > 0),
+			alert: boolean('The mixer has an alert', ORANGE, [], () => (this.state?.alerts ?? []).length > 0),
 			disconnected: boolean('vswitcher does not answer', combineRgb(80, 0, 80), [], () => !this.state),
 		}
 	}

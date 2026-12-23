@@ -175,4 +175,6 @@ Behaviour the tests pin down:
 - A vswitcher action never goes inside a branch that asks OBS (`logic_if scene_item_active` on the `CG` key): with OBS gone the answer is always "off". Use vswitcher's own `toggle`.
 - Same things, two names: OBS `CG-presenter` = layer `presenter`, OBS `CG-obs` in `CG bridge` = layer `sp-program`, scene `Cam 1` = `cam1`.
 - `vswitcher not reachable` is the normal state while the strih runs OBS; presses are then only debug lines.
+- In a recording `active` is only the wish; `file` is there while it is really written. REC lights by `file`, a toggle turns `active` round.
+- `ndi`, `false-color` and `camera-recording` need vswitcher 0.8.0. The three OBS steps of `False color` (29/3/6) and the four types of vswitcher do not run in step; vswitcher's own type is in `$(vswitcher:false_color)`.
 - It uses `ws`, not the WebSocket built into Node: only a TCP reset (`resetAndDestroy`) throws away a press held back by a stalled network; after a normal close it would still arrive, seconds late. Real server without pictures: `vswitcher-sim` on dev1 (`dev1.lan:8780`).
