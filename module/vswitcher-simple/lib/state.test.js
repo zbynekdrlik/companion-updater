@@ -49,9 +49,10 @@ test('CG counts as on while it fades in, not while it fades out', () => {
 
 test('the recording time runs from the start with its offset', () => {
 	const now = Date.parse('2026-12-22T11:02:03+01:00')
-	assert.equal(vs.recordingTime({ recording: { active: true, since: '2026-12-22T10:00:00+01:00' } }, now), '1:02:03')
-	assert.equal(vs.recordingTime({ recording: { active: true, since: '2026-12-22T11:02:05+01:00' } }, now), '0:00:00')
-	assert.equal(vs.recordingTime({ recording: { active: true } }, now), '')
+	assert.equal(vs.recordingTime({ recording: { active: true, file: 'x.mkv', since: '2026-12-22T10:00:00+01:00' } }, now), '1:02:03')
+	assert.equal(vs.recordingTime({ recording: { active: true, file: 'x.mkv', since: '2026-12-22T11:02:05+01:00' } }, now), '0:00:00')
+	assert.equal(vs.recordingTime({ recording: { active: true, file: 'x.mkv' } }, now), '')
+	assert.equal(vs.recordingTime({ recording: { active: true, since: '2026-12-22T10:00:00+01:00' } }, now), '')
 	assert.equal(vs.recordingTime({ recording: { active: false, since: '2026-12-22T10:00:00+01:00' } }, now), '')
 })
 

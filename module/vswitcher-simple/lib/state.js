@@ -56,8 +56,54 @@ function elapsed(since, now) {
 	return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`
 }
 
+/** `program` or a camera -> its part of the state. */
+function recordingOf(state, id) {
+	return id === 'program' ? state?.recording : state?.cameraRecordings?.[id]
+}
+
+/**
+ * `active` is only the wish; a recording has its `file` while it is really being written.
+ * A stopped one keeps the file for a moment until it is closed. It no longer counts: a
+ * toggle turns `active` round, so a red key would start a new recording.
+ */
+function isRecording(state, id) {
+	const recording = recordingOf(state, id)
+	return Boolean(recording?.active && recording.file)
+}
+
+function recordingWanted(state, id) {
+	return Boolean(recordingOf(state, id)?.active)
+}
+
 function recordingTime(state, now) {
-	return state?.recording?.active ? elapsed(state.recording.since, now) : ''
+	return isRecording(state, 'program') ? elapsed(state.recording.since, now) : ''
+}
+
+/** Outputs over NDI, sorted by id. They are a setting of the mixer, so they come from the state. */
+function ndiOutputs(state) {
+	return Object.entries(state?.ndi ?? {})
+		.map(([id, output]) => ({ ...output, id }))
+		.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+/** Like resolveSource, for an output over NDI: its id or its name in the network. */
+function resolveNdi(text, state) {
+	const wanted = norm(text)
+	const outputs = ndiOutputs(state)
+	const hit = outputs.find((o) => norm(o.id) === wanted) || outputs.find((o) => norm(o.name) === wanted)
+	return hit ? hit.id : String(text ?? '').trim()
+}
+
+/** The false colour of one field of a view; `off` when the mixer names none. '' without such a field. */
+function falseColor(state, view, area, field) {
+	const hit = state?.views?.[view]?.areas?.[area]?.fields?.[field]
+	return hit ? (hit.falseColor ?? 'off') : ''
+}
+
+/** Free gigabytes on the disk of the recordings; undefined when the mixer does not know. */
+function freeGb(state) {
+	const gb = state?.recorder?.disk?.freeGb
+	return Number.isFinite(gb) ? gb : undefined
 }
 
 const VARIABLES = [
@@ -72,8 +118,13 @@ const VARIABLES = [
 	{ variableId: 'grading_source', name: 'Picture for shading: name' },
 	{ variableId: 'cg_presenter', name: 'CG from Presenter (off / fading-in / on / fading-out)' },
 	{ variableId: 'cg_sp_program', name: 'CG from SP-program (off / fading-in / on / fading-out)' },
-	{ variableId: 'recording', name: 'Recording (yes/no)' },
+	{ variableId: 'recording', name: 'Program is really being recorded (yes/no)' },
 	{ variableId: 'recording_time', name: 'Recording time (h:mm:ss)' },
+	{ variableId: 'camera_recordings', name: 'Cameras really being recorded alone: names' },
+	{ variableId: 'disk_free_gb', name: 'Free space for recordings in GB' },
+	{ variableId: 'disk_time_left', name: 'Recording time that still fits on the disk (h:mm)' },
+	{ variableId: 'missed', name: 'Pictures of the program not made in time since the start' },
+	{ variableId: 'false_color', name: 'False colour beside Grading in the shading picture (off / red-video / arri / spectrum)' },
 	{ variableId: 'alert', name: 'First alert of the mixer' },
 	{ variableId: 'box', name: 'Box the mixer runs on' },
 	{ variableId: 'version', name: 'Version of the mixer' },
@@ -84,6 +135,7 @@ function variables(state, now) {
 	if (!state) return Object.fromEntries(VARIABLES.map(({ variableId: id }) => [id, id === 'connected' ? NO : '']))
 	const flag = (on) => (on ? YES : NO)
 	const grading = state.grading?.source
+	const minutes = state.recorder?.disk?.minutesLeft
 	return {
 		connected: YES,
 		program: state.program ?? '',
@@ -96,8 +148,16 @@ function variables(state, now) {
 		grading_source: grading === 'program' ? 'Program' : nameOf(grading, state),
 		cg_presenter: state.cg?.presenter?.state ?? '',
 		cg_sp_program: state.cg?.['sp-program']?.state ?? '',
-		recording: flag(state.recording?.active),
+		recording: flag(isRecording(state, 'program')),
 		recording_time: recordingTime(state, now),
+		camera_recordings: Object.keys(state.cameraRecordings ?? {})
+			.filter((id) => isRecording(state, id))
+			.map((id) => nameOf(id, state))
+			.join(', '),
+		disk_free_gb: freeGb(state) ?? '',
+		disk_time_left: Number.isFinite(minutes) ? `${Math.floor(minutes / 60)}:${String(Math.floor(minutes % 60)).padStart(2, '0')}` : '',
+		missed: state.health?.missed ?? '',
+		false_color: falseColor(state, 'shading', 1, 0),
 		alert: state.alerts?.[0]?.text ?? '',
 		box: state.box ?? '',
 		version: state.version ?? '',
@@ -115,4 +175,4 @@ function parseMs(text) {
 	return Number.isInteger(n) && n >= 0 ? n : null
 }
 
-module.exports = { VARIABLES, applyChange, cgOn, choices, elapsed, nameOf, parseMs, recordingTime, resolveSource, sourceList, variables }
+module.exports = { VARIABLES, applyChange, cgOn, choices, elapsed, falseColor, freeGb, isRecording, nameOf, ndiOutputs, parseMs, recordingTime, recordingWanted, resolveNdi, resolveSource, sourceList, variables }

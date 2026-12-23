@@ -96,7 +96,7 @@ test('the entrypoint is registered with no upgrade scripts', () => {
 test('connects, says its name and publishes the state', async () => {
 	await connect()
 	assert.equal(lastStatus(), InstanceStatus.Ok)
-	assert.equal(logged('info', 'Connected to vswitcher 0.1.0 on strih-test'), 1)
+	assert.equal(logged('info', 'Connected to vswitcher 0.8.0 on strih-test'), 1)
 	await until(() => fake.hellos.length)
 	assert.match(fake.hellos[0], /^companion .+ \(vswitcher\)$/)
 	assert.equal(inst.variables.program, 'cam1')
@@ -197,6 +197,113 @@ test('the recording time keeps running while nothing else changes', async () => 
 	assert.match(inst.variables.recording_time, /^0:01:0\d$/)
 	inst.variables.recording_time = 'old'
 	await until(() => /^0:01:0\d$/.test(inst.variables.recording_time))
+})
+
+test('a camera alone, NDI and false colour: commands, lights and texts', async () => {
+	await connect()
+	await press('camera_recording', { camera: 'Cam 2', on: 'toggle' })
+	assert.equal(await fb('camera_recording', { camera: 'cam2' }), true)
+	assert.equal(await fb('camera_recording', { camera: 'cam1' }), false)
+	assert.equal(fb('recording'), false)
+	assert.equal(inst.variables.camera_recordings, 'Cam 2')
+	await press('camera_recording', { camera: 'cam2', on: 'toggle' })
+	assert.equal(inst.variables.camera_recordings, '')
+
+	assert.equal(await fb('ndi_on', { output: 'preview' }), false)
+	await press('ndi', { output: '2me pvw', on: 'toggle' })
+	assert.equal(await fb('ndi_on', { output: 'preview' }), true)
+	assert.equal(await fb('ndi_lost', { output: 'preview' }), false)
+	await press('ndi', { output: 'program', on: 'off' })
+	await press('ndi', { output: 'preview', on: 'on' })
+	assert.equal(await fb('ndi_on', { output: '2ME PGM' }), false)
+
+	const beside = { view: 'shading', area: 1, field: 0 }
+	assert.equal(fb('false_color', beside), true)
+	assert.equal(fb('false_color', { ...beside, area: 0 }), false)
+	assert.equal(fb('false_color', { ...beside, area: 7 }), false)
+	await press('false_color', { ...beside, falseColor: 'next' })
+	assert.equal(inst.variables.false_color, 'arri')
+	await press('false_color', { ...beside, falseColor: 'off' })
+	assert.equal(fb('false_color', beside), false)
+	assert.equal(inst.variables.false_color, 'off')
+	assert.deepEqual(fake.commands, [
+		['camera-recording', { source: 'cam2', active: true }],
+		['camera-recording', { source: 'cam2', active: false }],
+		['ndi', { output: 'preview', on: 'toggle' }],
+		['ndi', { output: 'program', on: false }],
+		['ndi', { output: 'preview', on: true }],
+		['false-color', { ...beside, falseColor: 'next' }],
+		['false-color', { ...beside, falseColor: 'off' }],
+	])
+	fake.change({ ndi: { program: { name: '2ME PGM', on: true, signal: 'lost', receivers: 0 } } })
+	await until(() => !inst.state.ndi.preview)
+	assert.equal(await fb('ndi_lost', { output: 'program' }), true)
+	// `off` on an output that is on: the mixer knows nothing of it, so it is no good sign.
+	fake.change({ ndi: { program: { name: '2ME PGM', on: true, signal: 'off' }, crew: { name: 'interkom', on: false, signal: 'lost' } } })
+	await until(() => inst.state.ndi.crew)
+	assert.equal(await fb('ndi_lost', { output: 'program' }), true)
+	assert.equal(await fb('ndi_lost', { output: 'crew' }), false)
+	assert.equal(await fb('ndi_on', { output: 'preview' }), false)
+})
+
+test('a recording that was only asked for is not shown as one, and the next press stops it', async () => {
+	await connect()
+	fake.change({ recording: { active: true }, cameraRecordings: { cam1: { active: true } } })
+	await until(() => inst.state.recording.active)
+	assert.equal(fb('recording'), false)
+	assert.equal(await fb('camera_recording', { camera: 'cam1' }), false)
+	assert.equal(await fb('recording_waiting', { source: 'program' }), true)
+	assert.equal(await fb('recording_waiting', { source: 'cam1' }), true)
+	assert.equal(await fb('recording_waiting', { source: 'cam2' }), false)
+	assert.equal(inst.variables.recording, 'no')
+	assert.equal(inst.variables.recording_time, '')
+	assert.equal(inst.variables.camera_recordings, '')
+	await press('recording', { on: 'toggle' })
+	await press('camera_recording', { camera: 'cam1', on: 'toggle' })
+	assert.deepEqual(fake.commands, [
+		['recording', { active: false }],
+		['camera-recording', { source: 'cam1', active: false }],
+	])
+	await press('recording', { on: 'on' })
+	assert.equal(fb('recording'), true)
+	assert.equal(await fb('recording_waiting', { source: 'program' }), false)
+})
+
+test('a recording that is just being closed is dark, so red always means that a press stops it', async () => {
+	await connect()
+	const closing = { active: false, file: 'x.mkv', since: '2026-12-23T07:42:41+01:00' }
+	fake.change({ recording: closing, cameraRecordings: { cam2: closing } })
+	await until(() => inst.state.recording.file)
+	assert.equal(fb('recording'), false)
+	assert.equal(await fb('camera_recording', { camera: 'cam2' }), false)
+	assert.equal(await fb('recording_waiting', { source: 'program' }), false)
+	assert.equal(inst.variables.recording, 'no')
+})
+
+test('free space and missed pictures', async () => {
+	await connect()
+	assert.equal(inst.variables.disk_free_gb, 347)
+	assert.equal(inst.variables.disk_time_left, '6:05')
+	assert.equal(inst.variables.missed, 0)
+	assert.equal(fb('disk_below', { gb: 347 }), false)
+	assert.equal(fb('disk_below', { gb: 348 }), true)
+	// Without the part that records the mixer does not know the space; that is not a full disk.
+	fake.change({ recorder: { programMbps: 20 }, health: { missed: 3 } })
+	await until(() => inst.variables.missed === 3)
+	assert.equal(inst.variables.disk_free_gb, '')
+	assert.equal(inst.variables.disk_time_left, '')
+	assert.equal(fb('disk_below', { gb: 348 }), false)
+})
+
+test('a mixer older than these parts shows them empty and off', async () => {
+	for (const part of ['cameraRecordings', 'recorder', 'ndi', 'health', 'views']) delete fake.state[part]
+	await connect()
+	for (const id of ['camera_recordings', 'disk_free_gb', 'disk_time_left', 'missed', 'false_color']) assert.equal(inst.variables[id], '', id)
+	assert.equal(await fb('ndi_on', { output: 'program' }), false)
+	assert.equal(await fb('ndi_lost', { output: 'program' }), false)
+	assert.equal(await fb('camera_recording', { camera: 'cam1' }), false)
+	assert.equal(fb('false_color', { view: 'shading', area: 1, field: 0 }), false)
+	assert.equal(fb('disk_below', { gb: 50 }), false)
 })
 
 test('a refused command and a warning are said in the log', async () => {
@@ -310,6 +417,16 @@ test('lists and presets follow the sources of the mixer', async () => {
 	assert.deepEqual(inst.actions.grading.options[0].choices.map((c) => c.id), ['cam1', 'cam2', 'cam3', 'program'])
 	fake.change({ sources: [...fake.state.sources, { id: 'cam8', name: 'Cam 8', kind: 'camera', signal: 'ok' }] })
 	await until(() => inst.presets.preview_cam8)
+	assert.ok(inst.presets.camera_recording_cam8)
+	assert.equal(inst.presets.camera_recording_bible, undefined)
+	assert.deepEqual(inst.actions.ndi.options[0].choices, [{ id: 'preview', label: '2ME PVW (preview)' }, { id: 'program', label: '2ME PGM (program)' }])
+	fake.change({ ndi: { ...fake.state.ndi, crew: { name: 'interkom', on: false, signal: 'off', receivers: 0 } } })
+	await until(() => inst.presets.ndi_crew)
+	assert.equal(inst.actions.ndi.options[0].choices.length, 3)
+	assert.deepEqual(inst.presets.ndi_crew.feedbacks.map((f) => [f.feedbackId, f.options]), [['ndi_on', { output: 'crew' }], ['ndi_lost', { output: 'crew' }]])
+	assert.deepEqual(inst.presets.false_color.steps[0].down[0].options, { view: 'shading', area: 1, field: 0, falseColor: 'next' })
+	fake.change({ views: { ...fake.state.views, multiview: { areas: [] } } })
+	await until(() => inst.actions.false_color.options[0].choices.length === 3)
 	assert.equal(inst.actions.preview.options[0].choices.length, 6)
 })
 

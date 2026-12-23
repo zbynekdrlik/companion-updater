@@ -3,7 +3,7 @@
 	"name": "vswitcher",
 	"shortname": "vswitcher",
 	"description": "vswitcher, the church's own vision mixer, through its API v1: preview, cut, fade, CG layers, Moderatori, Grading, recording, with feedback pushed by the mixer.",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/zbynekdrlik/companion-updater.git",
 	"bugs": "https://github.com/zbynekdrlik/companion-updater/issues",

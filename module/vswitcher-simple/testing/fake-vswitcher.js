@@ -4,7 +4,7 @@ const { WebSocketServer } = require('ws')
 
 /**
  * A real WebSocket server that talks like vswitcher's API v1 (zbynekdrlik/vswitcher
- * docs/API.md and crates/vs-server/src/ws.rs, read 2026-12-22): the whole state
+ * docs/API.md and crates/vs-server/src/ws.rs, 0.8.0 of 2026-12-23): the whole state
  * first, `change` before the `result` of the command that made it, `alive`.
  *
  * Knobs: mute (answer nothing), refuse {name: error}, warning, noAlive.
@@ -21,12 +21,15 @@ const COMMANDS = {
 	crew: ['cam4'],
 	recording: ['active'],
 	reload: ['source'],
+	'camera-recording': ['source', 'active'],
+	ndi: ['output', 'on'],
+	'false-color': ['view', 'area', 'field', 'falseColor'],
 }
 
 function firstState() {
 	return {
 		api: 1,
-		version: '0.1.0',
+		version: '0.8.0',
 		box: 'strih-test',
 		rev: 10,
 		program: 'cam1',
@@ -45,10 +48,23 @@ function firstState() {
 			{ id: 'moderatori', name: 'Moderatori', kind: 'composition', signal: 'ok' },
 			{ id: 'bible', name: 'Bible', kind: 'page', signal: 'ok' },
 		],
-		views: {},
+		cameraRecordings: {},
+		recorder: { programMbps: 20, cameraMbps: 100, disk: { freeGb: 347, minutesLeft: 365 } },
+		views: {
+			crew: { areas: [{ fields: [{ source: 'preview' }] }] },
+			shading: { areas: [{ fields: [{ source: 'grading' }] }, { fields: [{ source: 'grading', falseColor: 'red-video' }] }] },
+		},
+		ndi: {
+			program: { name: '2ME PGM', show: 'program', on: true, signal: 'ok', receivers: 1 },
+			preview: { name: '2ME PVW', show: 'preview', on: false, signal: 'off', receivers: 0 },
+		},
+		health: { missed: 0 },
 		alerts: [],
 	}
 }
+
+/** What a recording says once its file is there. */
+const written = (file) => ({ active: true, since: new Date(Date.now() - 65000).toISOString(), file })
 
 function effect(state, name, args) {
 	switch (name) {
@@ -70,7 +86,22 @@ function effect(state, name, args) {
 		case 'crew':
 			return { crew: args }
 		case 'recording':
-			return { recording: args.active ? { active: true, since: new Date(Date.now() - 65000).toISOString() } : { active: false } }
+			return { recording: args.active ? written('2026-12-23 10-00-00.mkv') : { active: false } }
+		case 'camera-recording': {
+			const { [args.source]: _, ...others } = state.cameraRecordings
+			return { cameraRecordings: args.active ? { ...others, [args.source]: written(`2026-12-23 10-00-00 ${args.source}.mkv`) } : others }
+		}
+		case 'ndi': {
+			const on = args.on === 'toggle' ? !state.ndi[args.output].on : args.on
+			return { ndi: { ...state.ndi, [args.output]: { ...state.ndi[args.output], on, signal: on ? 'ok' : 'off' } } }
+		}
+		case 'false-color': {
+			const types = ['off', 'red-video', 'arri', 'spectrum']
+			const views = structuredClone(state.views)
+			const field = views[args.view].areas[args.area].fields[args.field]
+			field.falseColor = args.falseColor === 'next' ? types[(types.indexOf(field.falseColor ?? 'off') + 1) % types.length] : args.falseColor
+			return { views }
+		}
 		default:
 			return {}
 	}
