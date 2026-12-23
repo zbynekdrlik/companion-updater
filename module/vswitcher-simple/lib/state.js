@@ -61,9 +61,14 @@ function recordingOf(state, id) {
 	return id === 'program' ? state?.recording : state?.cameraRecordings?.[id]
 }
 
-/** `active` is only the wish; a recording has its `file` while it is really being written. */
+/**
+ * `active` is only the wish; a recording has its `file` while it is really being written.
+ * A stopped one keeps the file for a moment until it is closed. It no longer counts: a
+ * toggle turns `active` round, so a red key would start a new recording.
+ */
 function isRecording(state, id) {
-	return Boolean(recordingOf(state, id)?.file)
+	const recording = recordingOf(state, id)
+	return Boolean(recording?.active && recording.file)
 }
 
 function recordingWanted(state, id) {
