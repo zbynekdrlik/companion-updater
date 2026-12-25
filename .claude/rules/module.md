@@ -171,11 +171,12 @@ Behaviour the tests pin down:
 ## vswitcher-simple — our own vision mixer, beside the strih OBS (companion-updater#106, vswitcher#2)
 
 - Speaks vswitcher's API v1 over one WebSocket (`ws://<strih>:8780/api/v1/ws`, zbynekdrlik/vswitcher `docs/API.md`): state pushed, commands answered by `id`. Commands are never queued.
-- **Both mixers run in parallel by the owner's decision (2026-12-22):** the `obs-studio` connection (`strih-obs`) stays enabled and its actions stay on the keys; the vswitcher ones stand beside them. Do not remove either before the owner says that the takeover is final.
+- **snv: vswitcher cuts for good since 2026-12-25 (owner, vswitcher#8); pp still runs OBS and has no vswitcher keys yet.** On snv the `obs-studio` connection (`strih-obs`) stays enabled and its actions stay on the keys beside the vswitcher ones: OBS stays installed on the strih as the way back. While OBS is off every key with an OBS part shows Companion's red triangle; the vswitcher part works all the same.
+- Way back to OBS on snv: page 99 (`OBS odlozene`) holds the keys that only OBS had, at the positions they had on page 29 (`0/7` and `1/7` resets, `2/1` CAM 8, `3/7` MW), and the old `False color` (`3/6`). Move them back to page 29 and make `34/2/1` a reference to `29/2/1`. The CAM keys of page 29 still press `29/0/7`, which does nothing while it is empty.
 - A vswitcher action never goes inside a branch that asks OBS (`logic_if scene_item_active` on the `CG` key): with OBS gone the answer is always "off". Use vswitcher's own `toggle`.
 - Same things, two names: OBS `CG-presenter` = layer `presenter`, OBS `CG-obs` in `CG bridge` = layer `sp-program`, scene `Cam 1` = `cam1`.
-- `vswitcher not reachable` is the normal state while the strih runs OBS; presses are then only debug lines.
+- `vswitcher not reachable` is the normal state only while the strih runs OBS; presses are then only debug lines.
 - In a recording `active` is only the wish; `file` is there while it is really written. REC is red with both, orange with `active` alone, and dark while a stopped file is still being closed; a toggle turns `active` round.
 - No key records a camera alone through vswitcher: the owner wants that automated (2026-12-23). The module has the action, no key uses it.
-- `ndi`, `false-color` and `camera-recording` need vswitcher 0.8.0. The three OBS steps of `False color` (29/3/6) and the four types of vswitcher do not run in step; vswitcher's own type is in `$(vswitcher:false_color)`.
+- `ndi`, `false-color` and `camera-recording` need vswitcher 0.8.0. `False color` (29/3/6 on snv) shows vswitcher's own type by an expression; no `button_text` action may go back on it, it would overwrite the expression.
 - It uses `ws`, not the WebSocket built into Node: only a TCP reset (`resetAndDestroy`) throws away a press held back by a stalled network; after a normal close it would still arrive, seconds late. Real server without pictures: `vswitcher-sim` on dev1 (`dev1.lan:8780`).
