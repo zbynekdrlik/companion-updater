@@ -85,6 +85,17 @@ else
   echo "  Then re-run this deploy or:  sudo systemctl enable --now companion-backup-push.timer"
 fi
 
+# Reconnects a Satellite PC that stays disconnected after an outage
+# (companion-updater#9). The unit names the PCs of snv, so only snv gets it.
+if [ "$(remote hostname)" = companion-snv ]; then
+  remote_copy "${SCRIPT_DIR}/host/satellite_watch.py" "${COMPANION_USER}@${COMPANION_HOST}:/tmp/companion-satellite-watch"
+  remote "sudo install -m 0755 /tmp/companion-satellite-watch /usr/local/bin/companion-satellite-watch && rm /tmp/companion-satellite-watch"
+  remote_copy "${SCRIPT_DIR}/host/companion-satellite-watch.service" "${COMPANION_USER}@${COMPANION_HOST}:/tmp/companion-satellite-watch.service"
+  remote "sudo install -m 0644 /tmp/companion-satellite-watch.service /etc/systemd/system/companion-satellite-watch.service && rm /tmp/companion-satellite-watch.service"
+  remote "sudo systemctl daemon-reload && sudo systemctl enable companion-satellite-watch && sudo systemctl restart companion-satellite-watch"
+  echo "  Satellite guard installed."
+fi
+
 # Step 5: Build companion-updater binary locally
 echo "[5/9] Building companion-updater..."
 "${SCRIPT_DIR}/updater/build.sh"
