@@ -1,0 +1,13 @@
+[Unit]
+Description=Reconnect Companion Satellite PCs stuck after an outage (companion-updater#9)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/companion-satellite-watch songs-snv.lan
+Restart=always
+RestartSec=10
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

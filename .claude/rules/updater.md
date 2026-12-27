@@ -98,6 +98,15 @@ The NTP server comes from DHCP:
 
 `companion-backup-push.sh` pushes the newest `.companionconfig` across ALL `v*/backups` dirs. Companion writes them only when its scheduled backup rule is on: snv and pp both run "Hourly Backup" (export-json, `0 * * * *`, keep 90) since 2026-11-20. A Companion major bump moves backups to a new `v<major.minor>/backups` dir.
 
+## Satellite guard (#9)
+
+`companion-satellite-watch.service` runs on companion-snv only and watches the
+PCs named in its unit (`songs-snv.lan`). Log: `journalctl -u
+companion-satellite-watch`. "not answering" = PC off or Satellite not running;
+the guard cannot help there. The changing trailing slash in that Satellite's
+`wsAddress` is the guard's doing. Remove it all once a Satellite release fixes
+bitfocus/companion-satellite#343 and the PC runs it.
+
 ## Web UI over Cloudflare (#26)
 
 - **What serves what.**
