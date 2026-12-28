@@ -736,7 +736,7 @@ class InstallToken(unittest.TestCase):
 
     def test_refused_while_cloudflare_is_not_set_up(self):
         with self.assertRaises(cfc.CloudflareError) as ctx:
-            cfc.install_token(FakeCloudflare(), "companion-pp.lan", runner=self.runner_for("linux-pp"))
+            cfc.install_token(FakeCloudflare(), "companion-pp.lan", runner=self.runner_for("companion-pp"))
         self.assertIn("run `apply` first", str(ctx.exception))
         self.assertEqual(self.stdin_write(), [], "no token may be installed before Access is in place")
 
@@ -745,20 +745,20 @@ class InstallToken(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop("COMPANION_ALERT_EMAILS", None)
             with self.assertRaises(cfc.CloudflareError) as ctx:
-                cfc.install_token(cf, "companion-pp.lan", runner=self.runner_for("linux-pp"))
+                cfc.install_token(cf, "companion-pp.lan", runner=self.runner_for("companion-pp"))
         self.assertIn("COMPANION_ALERT_EMAILS", str(ctx.exception))
         self.assertEqual(self.stdin_write(), [])
 
     def test_user_override_restart_recheck_and_missing_unit(self):
         with mock.patch.dict(os.environ, {"COMPANION_USER": "admin"}):
-            cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("linux-pp"))
+            cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("companion-pp"))
         self.assertTrue(all("admin@companion-pp.lan" in c[0] for c in self.calls))
         start = [c for c in self.calls if "systemctl" in c[0][-1]][0][0][-1]
         self.assertIn("sudo systemctl enable cloudflared-companion && sudo systemctl restart cloudflared-companion && sleep 5 && systemctl is-active cloudflared-companion", start)
         self.assertIn("unit not installed (run deploy.sh)", start)
 
     def test_the_rigs_own_tunnel_goes_over_stdin_and_the_unit_is_restarted(self):
-        msg = cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("linux-pp"))
+        msg = cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("companion-pp"))
         write = self.stdin_write()[0]
         self.assertEqual(write[1]["input"], f"TUNNEL_TOKEN={run_value(PP)}\n")
         self.assertIn("install -m 0600 -o root -g root /dev/stdin /etc/cloudflared-companion.env", write[0][-1])
@@ -776,7 +776,7 @@ class InstallToken(unittest.TestCase):
     def test_unreadable_ssh_key_is_an_error_before_any_ssh(self):
         with mock.patch.dict(os.environ, {"COMPANION_SSH_KEY": self.key + ".missing"}):
             with self.assertRaises(cfc.CloudflareError) as ctx:
-                cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("linux-pp"))
+                cfc.install_token(self.converged(), "companion-pp.lan", runner=self.runner_for("companion-pp"))
         self.assertIn("not readable", str(ctx.exception))
         self.assertEqual(self.calls, [])
 
@@ -788,9 +788,9 @@ class InstallToken(unittest.TestCase):
         with self.assertRaises(cfc.CloudflareError):
             cfc.install_token(self.converged(), "stream.lan", runner=self.runner_for("stream-pp"))
         with self.assertRaises(cfc.CloudflareError):
-            cfc.install_token(self.converged(), "h", runner=self.runner_for("linux-pp", fail_on="hostname"))
+            cfc.install_token(self.converged(), "h", runner=self.runner_for("companion-pp", fail_on="hostname"))
         with self.assertRaises(cfc.CloudflareError) as ctx:
-            cfc.install_token(self.converged(), "h", runner=self.runner_for("linux-pp", fail_on="systemctl"))
+            cfc.install_token(self.converged(), "h", runner=self.runner_for("companion-pp", fail_on="systemctl"))
         self.assertIn("did not start", str(ctx.exception))
 
     def test_a_token_for_another_tunnel_is_refused(self):
@@ -798,7 +798,7 @@ class InstallToken(unittest.TestCase):
         real = cf.call
         cf.call = lambda m, p, b=None: run_value(SNV) if p.endswith(f"{PP}/token") else real(m, p, b)
         with self.assertRaises(cfc.CloudflareError) as ctx:
-            cfc.install_token(cf, "h", runner=self.runner_for("linux-pp"))
+            cfc.install_token(cf, "h", runner=self.runner_for("companion-pp"))
         self.assertIn("another tunnel", str(ctx.exception))
         self.assertEqual(self.stdin_write(), [])
 
@@ -820,8 +820,8 @@ class Main(unittest.TestCase):
             cases = {
                 ("hosts", "companion-snv"): "companion-snv.newlevel.media companion.newlevel.media companion-update-snv.newlevel.media",
                 ("hosts", "companion-snv", "--ui"): "companion-snv.newlevel.media companion.newlevel.media",
-                ("hosts", "linux-pp"): "companion-pp.newlevel.media companion-update-pp.newlevel.media",
-                ("hosts", "linux-pp", "--ui"): "companion-pp.newlevel.media",
+                ("hosts", "companion-pp"): "companion-pp.newlevel.media companion-update-pp.newlevel.media",
+                ("hosts", "companion-pp", "--ui"): "companion-pp.newlevel.media",
                 ("hosts", "some-other-box"): "",
             }
             for args, want in cases.items():
@@ -830,7 +830,7 @@ class Main(unittest.TestCase):
                     with contextlib.redirect_stdout(out):
                         self.assertEqual(cfc.main(["x", *args]), 0)
                     self.assertEqual(out.getvalue(), want + "\n")
-            for args in (("hosts",), ("hosts", "linux-pp", "--UI"), ("hosts", "a", "b", "c")):
+            for args in (("hosts",), ("hosts", "companion-pp", "--UI"), ("hosts", "a", "b", "c")):
                 with self.subTest(args=args):
                     err = io.StringIO()
                     with contextlib.redirect_stderr(err):

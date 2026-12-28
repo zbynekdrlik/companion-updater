@@ -158,7 +158,7 @@ bitfocus/companion-satellite#343 and the PC runs it.
   - `hosts <rig> [--ui]` prints a rig's hostnames from `TUNNELS` (no token needed); deploy.sh takes them from there, so the tunnel map has one copy.
   - It writes in a safe order: Access apps → alert → ingress → DNS. Every conflict is checked before the first write, so a hostname is never routed before its app exists.
   - The API token comes from `$CF_TOKEN_FILE`. This account has no such key (owner, 2026-12-23, airuleset#1241): `plan`, `apply`, `status` and `install-token` are run by airuleset, ask with a ticket there. `hosts` and `deploy.sh` need no key.
-- **Run token.** `install-token <ssh-host>` picks the tunnel from the rig's `hostname` (companion-snv / linux-pp), so the snv token can never land on pp. It refuses unless `plan` is clean (Access in place), checks that the token's `t` is that tunnel, writes it over stdin, and restarts the unit.
+- **Run token.** `install-token <ssh-host>` picks the tunnel from the rig's `hostname` (companion-snv / companion-pp), so the snv token can never land on pp. It refuses unless `plan` is clean (Access in place), checks that the token's `t` is that tunnel, writes it over stdin, and restarts the unit.
 - **`deploy.sh` step 7** (after the updater install, so the public dashboard always has its cross-site guard) installs the unit and FAILS when:
   - the token is missing (opt out with `COMPANION_TUNNEL=skip`);
   - the unit dies;

@@ -79,7 +79,7 @@ TUNNELS = {
 }
 # The rig's `hostname` -> its tunnel. install-token picks the tunnel from this, so the
 # snv token can never land on the pp rig (two rigs on one tunnel share its traffic).
-RIG_TUNNEL = {"companion-snv": "companion-snv", "linux-pp": "companion-pp"}
+RIG_TUNNEL = {"companion-snv": "companion-snv", "companion-pp": "companion-pp"}
 MANAGED_APPS = {
     "companion-snv.newlevel.media": "Companion snv · claude",
     "companion-update-snv.newlevel.media": "Companion updater snv · claude",
