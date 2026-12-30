@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple, vswitcher-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple, vswitcher-simple, streamer-simple)
 
 ## resolume-simple — Resolume
 
@@ -187,3 +187,16 @@ Behaviour the tests pin down:
 - No key records a camera alone through vswitcher: the owner wants that automated (2026-12-23). The module has the action, no key uses it.
 - `ndi`, `false-color` and `camera-recording` need vswitcher 0.8.0. `False color` (29/3/6) shows vswitcher's own type by an expression, an own LUT by its id (`lut:lut-1` as `lut-1`); no `button_text` action may go back on it, it would overwrite the expression.
 - It uses `ws`, not the WebSocket built into Node: only a TCP reset (`resetAndDestroy`) throws away a press held back by a stalled network; after a normal close it would still arrive, seconds late. Real server without pictures: `vswitcher-sim` on dev1 (`dev1.lan:8780`).
+
+## streamer-simple — our own broadcast application, in place of the stream's OBS (companion-updater#126)
+
+- Speaks streamer's API v1 (`ws://stream-snv.lan:8785/api/v1/ws`, zbynekdrlik/streamer `docs/API.md`). `lib/link.js` is the same file as in vswitcher-simple; a test fails when they differ.
+- It says `hello` as exactly `companion`. With anything added streamer takes it for a tool and refuses PRO (`people_only`).
+- snv since 2026-12-30: connection `streamer` beside `stream_obs`, on the same keys (page 24, 30/0/4, 30/0/5). Only one of the two programs runs; OBS's actions, colours and triggers stay for the way back (a button on dcontroller's page).
+- **Companion keeps the last answers of an OBS that is off** (scene, streaming, colours). So streamer has triggers of its own (`PRE streamer`, `PRODUCTION streamer`, `POST streamer`, `DEVELOPMENT streamer`) instead of an "or" in OBS's, and on each key a `connected` feedback first paints the plain key over OBS's old colour.
+- "Nothing is broadcast" (`YT SLOW` 10/1/6 and the 03:00 reset of `live`) is one expression over variables: streamer decides while it answers, else OBS.
+- After a restart of Companion with OBS off, OBS's feedbacks are unknown to it: `entities.add` gives null and `entities.move` into a `logic_operator` is refused without an error. Read the control back after every edit.
+- `DEV` = streamer's TEST; streamer refuses it during a broadcast. No key begins or ends the broadcast on snv (nor did one with OBS).
+- `LIVE OFF` stops streamer's recording after 30 s only when nothing is broadcast: during a broadcast streamer ends it by itself and takes that back when PRO returns.
+- Test on the simulator `dev1.lan:8785` with copies on page 99 (see vswitcher-simple). On the real one no tool ever puts PRO on the air (owner); switch only under a rig lease.
+- After `instances.connections.add` wait before `setConfig`, and again after it: Companion may restart the new connection once, and meanwhile `entities.add` gives null.
