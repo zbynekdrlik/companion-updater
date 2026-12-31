@@ -90,6 +90,12 @@ test('the entrypoint is registered with no upgrade scripts', () => {
 	assert.deepEqual(captured.upgrades, [])
 })
 
+test('a new connection is prefilled with the computer SongPlayer runs on (#128: resolume-snv is gone)', () => {
+	const host = new SongPlayerSimpleInstance({}).getConfigFields().find((f) => f.id === 'host')
+	assert.equal(host.default, 'songs-snv.lan')
+	assert.doesNotMatch(host.label, /resolume-snv/)
+})
+
 test('connects: logs the verify-deploy shape, status ok, variables and dropdowns filled', async () => {
 	await connect()
 	assert.ok(inst.logs.some(([lvl, m]) => lvl === 'info' && /^Connected to SongPlayer at http:\/\/127\.0\.0\.1:\d+: program SP-vianoce, 4 playlists$/.test(m)), JSON.stringify(inst.logs))
