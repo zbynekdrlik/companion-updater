@@ -42,7 +42,7 @@ function jsonOrNull(text) {
 class SongPlayerClient {
 	/**
 	 * @param {object} opts
-	 * @param {string} opts.baseUrl e.g. http://resolume-snv.lan:8920
+	 * @param {string} opts.baseUrl e.g. http://songs-snv.lan:8920
 	 * @param {string} [opts.userAgent]
 	 * @param {number} [opts.readTimeoutMs]
 	 * @param {number} [opts.writeTimeoutMs]

@@ -56,9 +56,9 @@ class SongPlayerSimpleInstance extends InstanceBase {
 			{
 				type: 'textinput',
 				id: 'host',
-				label: 'SongPlayer host (DNS name, no http:// or port), e.g. resolume-snv.lan',
+				label: 'SongPlayer host (DNS name, no http:// or port), e.g. songs-snv.lan',
 				width: 6,
-				default: 'resolume-snv.lan',
+				default: 'songs-snv.lan',
 				regex: Regex.HOSTNAME,
 			},
 			{ type: 'number', id: 'port', label: 'HTTP port', width: 3, default: DEFAULT_PORT, min: 1, max: 65535 },
