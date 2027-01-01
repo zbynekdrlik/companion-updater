@@ -90,6 +90,8 @@ test('the scenes come from the state, by name, and follow its change', async () 
 	await connect()
 	assert.equal(lastStatus(), InstanceStatus.Ok)
 	assert.equal(logged('info', 'Connected to wall-bridge 2.0.0'), 1)
+	// The state is sent without waiting for the hello, so the hello may arrive after it.
+	await until(() => fake.hellos.length > 0)
 	assert.deepEqual(fake.hellos, ['companion'])
 	const lists = () => [inst.actions.scene, inst.feedbacks.on_wall, inst.feedbacks.coming].map((d) => d.options[0].choices)
 	const first = [{ id: 'yt-fast', label: 'Yt Fast' }, { id: 'zbierka', label: 'Zbierka' }, { id: 'kazen', label: 'Kázeň' }]
