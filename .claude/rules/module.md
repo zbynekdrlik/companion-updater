@@ -3,7 +3,7 @@ paths:
   - "module/**"
 ---
 
-# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple, vswitcher-simple, streamer-simple)
+# Our own Companion modules (resolume-simple, bkshading-simple, vdisplay-simple, ssh-simple, songplayer-simple, vswitcher-simple, streamer-simple, wall-simple)
 
 ## resolume-simple — Resolume
 
@@ -202,3 +202,9 @@ Behaviour the tests pin down:
 - `LIVE OFF` stops streamer's recording after 30 s only when nothing is broadcast: during a broadcast streamer ends it by itself and takes that back when PRO returns.
 - Test on the simulator `dev1.lan:8785` with copies on page 99 (see vswitcher-simple). On the real one no tool ever puts PRO on the air (owner); switch only under a rig lease.
 - After `instances.connections.add` wait before `setConfig`, and again after it: Companion may restart the new connection once, and meanwhile `entities.add` gives null.
+
+## wall-simple — our own program of the LED wall, in place of Arena's `Bridge` (companion-updater#135)
+
+- Speaks the API v1 of wall-bridge's `wall-server` (`ws://songs-snv.lan:8930/api/v1/ws`, `/api/v1/openapi.json`; same door as vswitcher and streamer). `lib/link.js` is the same file as in vswitcher-simple; a test fails when they differ. wall-bridge is a foreign repo: what is missing goes on its ticket.
+- While the program is off (`isOff`) it answers, but refuses a start with `off`; nothing is drawn, so no scene has a light even when `on` names one. Its hours come from dcontroller, wall-bridge turns it on for a trial.
+- Trial: the scene keys of snv page 11 press both Arena's column and the new scene. All other keys and triggers reach the scenes through page 11, so a scene is changed only there.
