@@ -198,6 +198,7 @@ Behaviour the tests pin down:
 - "Nothing is broadcast" (`YT SLOW` 10/1/6 and the 03:00 reset of `live`) is one expression over variables: streamer decides while it answers, else OBS.
 - After a restart of Companion with OBS off, OBS's feedbacks are unknown to it: `entities.add` gives null and `entities.move` into a `logic_operator` is refused without an error. Read the control back after every edit.
 - `DEV` = streamer's TEST; streamer refuses it during a broadcast. No key begins or ends the broadcast on snv (nor did one with OBS).
+- pp since 2027-01-01 (#133): connection `streamer` (`stream-pp.lan`) beside `stream_obs` on the same keys and three triggers (no `DEV`, no `CG OFF`). Other than snv, pp's `LIVE OFF` (24/2/2, pressed by the POST trigger) ENDS THE BROADCAST after 10 s, as it did with OBS; streamer then ends its recording by itself. pp cannot resolve `dev1.lan`: a test connection there needs dev1's Tailscale address.
 - `LIVE OFF` stops streamer's recording after 30 s only when nothing is broadcast: during a broadcast streamer ends it by itself and takes that back when PRO returns.
 - Test on the simulator `dev1.lan:8785` with copies on page 99 (see vswitcher-simple). On the real one no tool ever puts PRO on the air (owner); switch only under a rig lease.
 - After `instances.connections.add` wait before `setConfig`, and again after it: Companion may restart the new connection once, and meanwhile `entities.add` gives null.
