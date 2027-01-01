@@ -1,0 +1,19 @@
+{
+	"name": "wall-simple",
+	"version": "0.1.0",
+	"description": "Companion control for wall-bridge (our own program that draws the LED wall) through its API v1: starts a scene, shows which one is on the wall, with the state pushed over a WebSocket.",
+	"main": "index.js",
+	"type": "commonjs",
+	"license": "MIT",
+	"private": true,
+	"scripts": {
+		"test": "node --test"
+	},
+	"engines": {
+		"node": ">=22"
+	},
+	"dependencies": {
+		"@companion-module/base": "1.13.6",
+		"ws": "8.18.0"
+	}
+}
